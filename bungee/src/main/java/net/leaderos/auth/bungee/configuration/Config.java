@@ -116,7 +116,13 @@ public class Config extends OkaeriConfig {
             })
             private boolean trustXbox = false;
 
-            @Comment("Days a binding stays trusted after the last password login (1-365); match the auth server.")
+            @Comment({
+                    "Bedrock session: days without any login after which the password is required again",
+                    "(1-365). Every Xbox login and every logout extends it. Match the auth server."
+            })
+            private int trustIdleDays = 7;
+
+            @Comment("The password is required at least every this many days (1-365). Match the auth server.")
             private int trustMaxAgeDays = 30;
 
             @Comment("MySQL database shared with the auth server (only used when trust-xbox is true)")

@@ -224,6 +224,8 @@ public class tr extends Language {
 
             private String bedrockTrusted = "{prefix} &aBu hesaba bağlı Xbox hesabınızla otomatik giriş yapıldı.";
 
+            private String bedrockTrustExpired = "{prefix} &eXbox ile otomatik giriş oturumunun süresi doldu. Lütfen şifrenle giriş yap; sonraki girişlerinde yeniden otomatik olacak.";
+
         }
 
         @Getter

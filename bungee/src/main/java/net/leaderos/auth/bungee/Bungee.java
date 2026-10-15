@@ -119,6 +119,7 @@ public class Bungee extends Plugin {
 
     /** Forgets everything about a connection that ended. */
     public void forget(ProxiedPlayer player) {
+        sessionListener.onDisconnect(player);
         authenticatedPlayers.remove(key(player), player);
         returnRouter.forget(player.getUniqueId());
         sessionListener.forget(player.getUniqueId());
@@ -181,6 +182,11 @@ public class Bungee extends Plugin {
         if (maxAge != bedrock.getTrustMaxAgeDays()) {
             getLogger().warning("bedrock.trust-max-age-days must be between 1 and 365; using " + maxAge + ".");
             bedrock.setTrustMaxAgeDays(maxAge);
+        }
+        int idle = Math.max(1, Math.min(365, bedrock.getTrustIdleDays()));
+        if (idle != bedrock.getTrustIdleDays()) {
+            getLogger().warning("bedrock.trust-idle-days must be between 1 and 365; using " + idle + ".");
+            bedrock.setTrustIdleDays(idle);
         }
         if (getProxy().getPluginManager().getPlugin("floodgate") == null) {
             getLogger().warning("bedrock.trust-xbox needs Floodgate on this proxy; Bedrock players use the auth "

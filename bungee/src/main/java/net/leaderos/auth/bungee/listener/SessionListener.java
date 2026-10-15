@@ -73,9 +73,15 @@ public class SessionListener implements Listener {
                 if (session.getState() == SessionState.HAS_SESSION && settings.isSession()) {
                     decisions.put(uniqueId, new Decision(name, true, null, System.currentTimeMillis()));
                 } else if (session.getState() == SessionState.LOGIN_REQUIRED && plugin.getBedrockDatabase() != null) {
-                    BedrockLinkStore.Link link = plugin.getBedrockDatabase().getStore().find(name);
-                    if (link != null) {
-                        decisions.put(uniqueId, new Decision(name, false, link, System.currentTimeMillis()));
+                    // Bedrock only: check and extend the Xbox session in one atomic update.
+                    String xuid = floodgateXuid(uniqueId);
+                    if (xuid != null) {
+                        BedrockLinkStore.TrustResult result = plugin.getBedrockDatabase().getStore().trust(name, xuid,
+                                bedrockPolicy(), System.currentTimeMillis());
+                        Shared.getDebugAPI().send("Bedrock session of " + name + ": " + result, false);
+                        if (result == BedrockLinkStore.TrustResult.TRUSTED) {
+                            decisions.put(uniqueId, new Decision(name, false, xuid, System.currentTimeMillis()));
+                        }
                     }
                 }
             } catch (Exception failure) {
@@ -104,7 +110,7 @@ public class SessionListener implements Listener {
                     false);
             return true;
         }
-        if (decision.link != null && trustsXbox(player, decision.link)) {
+        if (decision.xuid != null && decision.xuid.equals(floodgateXuid(player.getUniqueId()))) {
             plugin.setAuthenticated(player, true);
             plugin.getLogger().info(player.getName() + " logged in with the Xbox account bound to it; skipping the "
                     + "auth server.");
@@ -117,6 +123,30 @@ public class SessionListener implements Listener {
         if (player != null) {
             decisions.remove(player);
         }
+    }
+
+    /**
+     * The player left the network: an authenticated Bedrock player's live Xbox session counts from
+     * now. Expired sessions are never revived (the update is conditional).
+     */
+    public void onDisconnect(ProxiedPlayer player) {
+        if (plugin.getBedrockDatabase() == null || !plugin.isAuthenticated(player)) {
+            return;
+        }
+        String xuid = floodgateXuid(player.getUniqueId());
+        if (xuid == null) {
+            return;
+        }
+        String name = player.getName();
+        BedrockLinkStore store = plugin.getBedrockDatabase().getStore();
+        BedrockLinkStore.Policy policy = bedrockPolicy();
+        plugin.getProxy().getScheduler().runAsync(plugin,
+                () -> store.touch(name, xuid, policy, System.currentTimeMillis()));
+    }
+
+    private BedrockLinkStore.Policy bedrockPolicy() {
+        Config.Settings.Bedrock bedrock = plugin.getConfigFile().getSettings().getBedrock();
+        return BedrockLinkStore.Policy.ofDays(bedrock.getTrustIdleDays(), bedrock.getTrustMaxAgeDays());
     }
 
     public void sweep(long now) {
@@ -137,35 +167,37 @@ public class SessionListener implements Listener {
                 && apiKey != null && !apiKey.isEmpty() && !"YOUR_API_KEY".equals(apiKey);
     }
 
-    private boolean trustsXbox(ProxiedPlayer player, BedrockLinkStore.Link link) {
-        if (plugin.getProxy().getPluginManager().getPlugin("floodgate") == null) {
-            return false;
+    /**
+     * @return the XUID Floodgate verified for this connection, or null for Java players
+     */
+    private String floodgateXuid(UUID uniqueId) {
+        if (uniqueId == null || plugin.getProxy().getPluginManager().getPlugin("floodgate") == null) {
+            return null;
         }
         try {
             FloodgateApi api = FloodgateApi.getInstance();
-            if (!api.isFloodgatePlayer(player.getUniqueId())) {
-                return false;
+            if (!api.isFloodgatePlayer(uniqueId)) {
+                return null;
             }
-            FloodgatePlayer floodgatePlayer = api.getPlayer(player.getUniqueId());
-            long maxAge = TimeUnit.DAYS.toMillis(plugin.getConfigFile().getSettings().getBedrock()
-                    .getTrustMaxAgeDays());
-            return floodgatePlayer != null
-                    && link.trusts(floodgatePlayer.getXuid(), maxAge, System.currentTimeMillis());
+            FloodgatePlayer floodgatePlayer = api.getPlayer(uniqueId);
+            String xuid = floodgatePlayer == null ? null : floodgatePlayer.getXuid();
+            return BedrockLinkStore.isValidXuid(xuid) ? xuid : null;
         } catch (Exception | LinkageError unavailable) {
-            return false;
+            return null;
         }
     }
 
     private static final class Decision {
         private final String name;
         private final boolean sessionValid;
-        private final BedrockLinkStore.Link link;
+        /** XUID whose Xbox session was confirmed and extended at login. */
+        private final String xuid;
         private final long created;
 
-        private Decision(String name, boolean sessionValid, BedrockLinkStore.Link link, long created) {
+        private Decision(String name, boolean sessionValid, String xuid, long created) {
             this.name = name;
             this.sessionValid = sessionValid;
-            this.link = link;
+            this.xuid = xuid;
             this.created = created;
         }
     }

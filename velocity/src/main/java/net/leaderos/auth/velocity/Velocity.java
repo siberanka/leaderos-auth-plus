@@ -260,6 +260,13 @@ public class Velocity {
 
         logger.info("Alt account tracking initialized with " + type + " database.");
 
+        if (this.database.getBedrockLinkStore() != null) {
+            int purgedLinks = this.database.getBedrockLinkStore().purge(System.currentTimeMillis());
+            if (purgedLinks > 0) {
+                logger.info("Removed " + purgedLinks + " Bedrock (Xbox) bindings unused for a year.");
+            }
+        }
+
         // Auto-purge old records
         int expiration = dbConfig.getExpirationTime();
         if (expiration > 0) {
@@ -344,6 +351,11 @@ public class Velocity {
         if (trustMaxAge != bedrock.getTrustMaxAgeDays()) {
             logger.warn("bedrock.trust-max-age-days must be between 1 and 365; using " + trustMaxAge + ".");
             bedrock.setTrustMaxAgeDays(trustMaxAge);
+        }
+        int trustIdle = Math.max(1, Math.min(365, bedrock.getTrustIdleDays()));
+        if (trustIdle != bedrock.getTrustIdleDays()) {
+            logger.warn("bedrock.trust-idle-days must be between 1 and 365; using " + trustIdle + ".");
+            bedrock.setTrustIdleDays(trustIdle);
         }
         bedrock.setFormDelayMillis(Math.max(0L, Math.min(30_000L, bedrock.getFormDelayMillis())));
         try {

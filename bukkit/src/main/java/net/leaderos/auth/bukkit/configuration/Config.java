@@ -283,7 +283,17 @@ public class Config extends OkaeriConfig {
                         })
                         private boolean trustXbox = false;
 
-                        @Comment("Days a binding stays trusted after the last password login (1-365)")
+                        @Comment({
+                                        "Bedrock session (AuthMe style, only for the Xbox login above): days without any",
+                                        "login after which the password is required again. Every Xbox login and every",
+                                        "logout extends it. Range 1-365. The panel session (session:) is not affected."
+                        })
+                        private int trustIdleDays = 7;
+
+                        @Comment({
+                                        "The password is required at least every this many days, even for players who",
+                                        "keep logging in, so they keep their password and website account. Range 1-365."
+                        })
                         private int trustMaxAgeDays = 30;
                 }
 

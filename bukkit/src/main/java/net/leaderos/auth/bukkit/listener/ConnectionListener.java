@@ -137,8 +137,11 @@ public class ConnectionListener implements Listener {
                 session.setToken(session.getToken());
                 Shared.getDebugAPI().send("Player " + playerName + " has active session, allowing direct login.", false);
                 ChatUtil.sendConsoleInfo(playerName + " has active session, allowing direct login.");
-            } else if (session.getState() == SessionState.LOGIN_REQUIRED) {
-                plugin.getBedrockTrust().prefetch(uniqueId, playerName);
+            } else if (session.getState() == SessionState.LOGIN_REQUIRED
+                    && plugin.getBedrockTrust().decideAtPreLogin(uniqueId, playerName, session)) {
+                // Bedrock only: the Xbox account bound to this account has a live session.
+                session.setState(SessionState.AUTHENTICATED);
+                ChatUtil.sendConsoleInfo(playerName + " logged in with the Xbox account bound to it.");
             }
         } catch (Exception e) {
             Shared.getDebugAPI().send("ErrorCode processing player " + playerName + ": " + e.getMessage(), true);
@@ -194,8 +197,8 @@ public class ConnectionListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         plugin.getAuthMeCompatBridge().broadcastUnauthenticated(player);
+        plugin.getBedrockTrust().onQuit(player);
         plugin.getSessions().remove(player.getName());
-        plugin.getBedrockTrust().forget(player.getUniqueId());
 
         // Cleanup Bedrock form tracking
         net.leaderos.auth.bukkit.helpers.BedrockSupport.cleanup(player);

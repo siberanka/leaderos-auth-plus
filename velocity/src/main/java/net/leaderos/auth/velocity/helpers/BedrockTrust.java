@@ -9,15 +9,22 @@ import net.leaderos.auth.velocity.Velocity;
 import org.geysermc.floodgate.api.FloodgateApi;
 import org.geysermc.floodgate.api.player.FloodgatePlayer;
 
-import java.util.concurrent.TimeUnit;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Passwordless login for Bedrock players whose account is bound to their Xbox identity (XUID).
- * The identity always comes from the Floodgate API for the player's UUID; names are never trusted.
+ * Passwordless login for Bedrock players whose account is bound to their Xbox identity (XUID),
+ * with an AuthMe-style session that expires after a configurable time without any login and a
+ * password login required at least every few weeks. Only Bedrock trust is affected; the panel
+ * session is a separate system. The identity always comes from the Floodgate API for the player's
+ * UUID; names are never trusted.
  */
 public final class BedrockTrust {
 
     private final Velocity plugin;
+    /** XUIDs of online Bedrock players whose session is live, so their logout extends it. */
+    private final Map<UUID, String> liveSessions = new ConcurrentHashMap<>();
 
     public BedrockTrust(Velocity plugin) {
         this.plugin = plugin;
@@ -42,23 +49,41 @@ public final class BedrockTrust {
     }
 
     /**
-     * @return true when the player is a verified Floodgate player bound to this registered account
+     * Checks the Xbox session of a player that would otherwise need the password and extends it
+     * when it is alive (one atomic update).
+     *
+     * @return {@link BedrockLinkStore.TrustResult#TRUSTED} when the player may skip the password
      */
-    public boolean trusts(Player player, GameSessionResponse session) {
+    public BedrockLinkStore.TrustResult check(Player player, GameSessionResponse session) {
         if (!isEnabled() || session == null || session.getState() != SessionState.LOGIN_REQUIRED) {
-            return false;
+            return BedrockLinkStore.TrustResult.NOT_BOUND;
         }
         String xuid = floodgateXuid(player);
         if (xuid == null) {
-            return false;
+            return BedrockLinkStore.TrustResult.NOT_BOUND;
         }
-        BedrockLinkStore.Link link = store().find(player.getUsername());
-        long maxAge = TimeUnit.DAYS.toMillis(maxAgeDays());
-        boolean trusted = link != null && link.trusts(xuid, maxAge, System.currentTimeMillis());
-        if (trusted) {
-            Shared.getDebugAPI().send(player.getUsername() + " logged in through the Xbox account bound to it.", false);
+        BedrockLinkStore.TrustResult result = store().trust(player.getUsername(), xuid, policy(),
+                System.currentTimeMillis());
+        Shared.getDebugAPI().send("Bedrock session of " + player.getUsername() + ": " + result, false);
+        if (result == BedrockLinkStore.TrustResult.TRUSTED) {
+            liveSessions.put(player.getUniqueId(), xuid);
         }
-        return trusted;
+        return result;
+    }
+
+    /**
+     * Logout: a live session counts from the time the player was last online.
+     */
+    public void onDisconnect(Player player) {
+        String xuid = liveSessions.remove(player.getUniqueId());
+        if (xuid == null || !isEnabled()) {
+            return;
+        }
+        String name = player.getUsername();
+        BedrockLinkStore store = store();
+        BedrockLinkStore.Policy policy = policy();
+        plugin.getServer().getScheduler().buildTask(plugin,
+                () -> store.touch(name, xuid, policy, System.currentTimeMillis())).schedule();
     }
 
     /**
@@ -73,9 +98,13 @@ public final class BedrockTrust {
             return;
         }
         String name = player.getUsername();
+        UUID uuid = player.getUniqueId();
         BedrockLinkStore store = store();
         plugin.getServer().getScheduler().buildTask(plugin, () -> {
             BedrockLinkStore.BindResult result = store.bind(name, xuid, System.currentTimeMillis());
+            if (result == BedrockLinkStore.BindResult.BOUND || result == BedrockLinkStore.BindResult.REFRESHED) {
+                liveSessions.put(uuid, xuid);
+            }
             if (result == BedrockLinkStore.BindResult.CONFLICT) {
                 plugin.getLogger().warn(name + " logged in with its password from an Xbox account that is not the "
                         + "one bound to it; passwordless Bedrock login stays with the original Xbox account. Use "
@@ -90,8 +119,9 @@ public final class BedrockTrust {
         return plugin.getDatabase() == null ? null : plugin.getDatabase().getBedrockLinkStore();
     }
 
-    private int maxAgeDays() {
-        return Math.max(1, Math.min(365, plugin.getConfigFile().getSettings().getBedrock().getTrustMaxAgeDays()));
+    public BedrockLinkStore.Policy policy() {
+        return BedrockLinkStore.Policy.ofDays(plugin.getConfigFile().getSettings().getBedrock().getTrustIdleDays(),
+                plugin.getConfigFile().getSettings().getBedrock().getTrustMaxAgeDays());
     }
 
     /**

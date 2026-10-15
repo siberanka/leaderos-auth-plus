@@ -146,6 +146,8 @@ public class Language extends OkaeriConfig {
 
                         private String bedrockTrusted = "{prefix} &aLogged in automatically with the Xbox account bound to this account.";
 
+                        private String bedrockTrustExpired = "{prefix} &eYour Xbox login session has expired. Please log in with your password; Xbox login will work again afterwards.";
+
                 }
 
                 @Getter

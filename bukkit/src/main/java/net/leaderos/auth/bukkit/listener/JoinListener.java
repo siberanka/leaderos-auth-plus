@@ -8,6 +8,7 @@ import net.leaderos.auth.bukkit.helpers.LocationUtil;
 import net.leaderos.auth.bukkit.helpers.TitleUtil;
 import net.leaderos.auth.bukkit.helpers.BedrockFormManager;
 import net.leaderos.auth.bukkit.helpers.BedrockSupport;
+import net.leaderos.auth.bukkit.helpers.BedrockTrust;
 import net.leaderos.auth.shared.Shared;
 import net.leaderos.auth.shared.enums.SessionState;
 import net.leaderos.auth.shared.helpers.Placeholder;
@@ -58,11 +59,12 @@ public class JoinListener implements Listener {
             // Clear any stale Bedrock form locks from previous server visit
             BedrockSupport.cleanup(player);
 
-            boolean xboxTrusted = false;
-            if (!session.isAuthenticated() && plugin.getBedrockTrust().tryTrust(player, session)) {
-                session.setState(SessionState.AUTHENTICATED);
-                xboxTrusted = true;
-                ChatUtil.sendConsoleInfo(player.getName() + " logged in with the Xbox account bound to it.");
+            BedrockTrust.Outcome bedrockOutcome = plugin.getBedrockTrust().onJoin(player, session);
+            boolean xboxTrusted = bedrockOutcome == BedrockTrust.Outcome.TRUSTED;
+            if (bedrockOutcome == BedrockTrust.Outcome.EXPIRED) {
+                // After the login prompt, so the reason is the last thing the player reads.
+                plugin.getFoliaLib().getScheduler().runAtEntityLater(player,
+                        () -> plugin.getBedrockTrust().sendExpired(player), 20L);
             }
 
             if (session.isAuthenticated()) {

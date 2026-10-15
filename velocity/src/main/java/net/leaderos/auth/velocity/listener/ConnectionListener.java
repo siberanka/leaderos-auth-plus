@@ -18,6 +18,7 @@ import net.leaderos.auth.shared.helpers.AuthUtil;
 import net.leaderos.auth.shared.helpers.Placeholder;
 import net.leaderos.auth.shared.helpers.UserAgentUtil;
 import net.leaderos.auth.shared.model.response.GameSessionResponse;
+import net.leaderos.auth.shared.security.BedrockLinkStore;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -97,8 +98,13 @@ public class ConnectionListener {
                     return;
                 }
 
-                // A Floodgate player whose XUID is bound to this account skips the password
-                if (plugin.getBedrockTrust() != null && plugin.getBedrockTrust().trusts(player, session)) {
+                // Bedrock only: a Floodgate player whose bound Xbox session is alive skips the password
+                BedrockLinkStore.TrustResult bedrock = plugin.getBedrockTrust() == null
+                        ? BedrockLinkStore.TrustResult.NOT_BOUND : plugin.getBedrockTrust().check(player, session);
+                if (bedrock.isExpired()) {
+                    ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getLogin().getBedrockTrustExpired());
+                }
+                if (bedrock == BedrockLinkStore.TrustResult.TRUSTED) {
                     session.setState(SessionState.AUTHENTICATED);
                     ChatUtil.sendConsoleInfo(playerName + " logged in with the Xbox account bound to it.");
                     ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getLogin().getBedrockTrusted());
@@ -141,6 +147,9 @@ public class ConnectionListener {
 
     @Subscribe
     public void onDisconnect(com.velocitypowered.api.event.connection.DisconnectEvent event) {
+        if (plugin.getBedrockTrust() != null) {
+            plugin.getBedrockTrust().onDisconnect(event.getPlayer());
+        }
         plugin.setAuthenticated(event.getPlayer(), false);
     }
 

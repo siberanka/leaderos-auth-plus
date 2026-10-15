@@ -190,6 +190,14 @@ public class Bukkit extends JavaPlugin {
                 }
             });
         }
+        if (database.getBedrockLinkStore() != null) {
+            foliaLib.getScheduler().runAsync((task) -> {
+                int purged = database.getBedrockLinkStore().purge(System.currentTimeMillis());
+                if (purged > 0) {
+                    getLogger().info("Removed " + purged + " Bedrock (Xbox) bindings unused for a year.");
+                }
+            });
+        }
     }
 
     public void setupFiles() {
@@ -251,6 +259,11 @@ public class Bukkit extends JavaPlugin {
         if (trustMaxAge != bedrock.getTrustMaxAgeDays()) {
             getLogger().warning("bedrock.trust-max-age-days must be between 1 and 365; using " + trustMaxAge + ".");
             bedrock.setTrustMaxAgeDays(trustMaxAge);
+        }
+        int trustIdle = Math.max(1, Math.min(365, bedrock.getTrustIdleDays()));
+        if (trustIdle != bedrock.getTrustIdleDays()) {
+            getLogger().warning("bedrock.trust-idle-days must be between 1 and 365; using " + trustIdle + ".");
+            bedrock.setTrustIdleDays(trustIdle);
         }
         String secret = settings.getProxyMessaging().getSecret();
         if (secret != null && !secret.trim().isEmpty() && !AuthChannel.isUsableSecret(secret)) {
@@ -376,6 +389,23 @@ public class Bukkit extends JavaPlugin {
 
         sendStatus(player);
         authMeCompatBridge.callLogin(player);
+    }
+
+    /**
+     * A Bedrock player whose Xbox session was confirmed after the join: same result as a password login.
+     */
+    public void completeTrustedBedrockLogin(Player player) {
+        GameSessionResponse session = sessions.get(player.getName());
+        if (session == null || session.isAuthenticated()) {
+            return;
+        }
+        forceAuthenticate(player);
+        ChatUtil.sendMessage(player, getLangFile().getMessages().getLogin().getBedrockTrusted());
+        ChatUtil.sendConsoleInfo(player.getName() + " logged in with the Xbox account bound to it.");
+        if (player.getAddress() != null) {
+            altAccountManager.processPlayerRecord(player, player.getAddress().getAddress().getHostAddress());
+        }
+        sendAfterAuth(player);
     }
 
     public void forceUnauthenticate(Player player) {
