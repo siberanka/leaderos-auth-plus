@@ -24,6 +24,8 @@ public abstract class Request {
 
     private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
     private static final int READ_TIMEOUT_MILLIS = 30_000;
+    /** Panel answers are small JSON documents; anything larger is refused instead of filling memory. */
+    private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
 
     /**
      * body of request
@@ -82,28 +84,31 @@ public abstract class Request {
             }
         }
 
-        int responseCode = connection.getResponseCode();
-        boolean status = (responseCode == HttpURLConnection.HTTP_CREATED
-                || responseCode == HttpURLConnection.HTTP_ACCEPTED
-                || responseCode == HttpURLConnection.HTTP_OK);
-
-        String responseString = status ? getStream(connection.getInputStream())
-                : getStream(connection.getErrorStream());
         try {
-            JSONObject obj = getResponseObj(responseString);
-            this.response = new Response(responseCode, status, obj,
-                    obj.has("error") ? obj.getEnum(ErrorCode.class, "error") : null);
+            int responseCode = connection.getResponseCode();
+            boolean status = (responseCode == HttpURLConnection.HTTP_CREATED
+                    || responseCode == HttpURLConnection.HTTP_ACCEPTED
+                    || responseCode == HttpURLConnection.HTTP_OK);
 
-            Shared.getDebugAPI().send("Response Code: " + responseCode, false);
-            Shared.getDebugAPI().send("URL: " + this.url, false);
-            Shared.getDebugAPI().send(responseString, false);
-        } catch (Exception e) {
-            Shared.getDebugAPI().send("URL: " + this.url, false);
-            Shared.getDebugAPI().send(e.getMessage(), true);
-            Shared.getDebugAPI().send(responseString, true);
-            e.printStackTrace();
+            String responseString = status ? getStream(connection.getInputStream())
+                    : getStream(connection.getErrorStream());
+            try {
+                JSONObject obj = getResponseObj(responseString);
+                this.response = new Response(responseCode, status, obj,
+                        obj.has("error") ? obj.optEnum(ErrorCode.class, "error", ErrorCode.UNKNOWN_ERROR) : null);
+
+                Shared.getDebugAPI().send("Response Code: " + responseCode, false);
+                Shared.getDebugAPI().send("URL: " + this.url, false);
+                Shared.getDebugAPI().send(responseString, false);
+            } catch (Exception e) {
+                // An unreadable answer is an error, never a success.
+                this.response = new Response(responseCode, false, new JSONObject(), ErrorCode.UNKNOWN_ERROR);
+                Shared.getDebugAPI().send("URL: " + this.url, false);
+                Shared.getDebugAPI().send("Unreadable panel response: " + e.getMessage(), true);
+            }
+        } finally {
+            connection.disconnect();
         }
-        connection.disconnect();
     }
 
     /**
@@ -136,16 +141,21 @@ public abstract class Request {
      * @throws IOException for reader errors
      */
     private String getStream(InputStream stream) throws IOException {
-        // BufferedReader for read data
-        BufferedReader reader = new BufferedReader(new InputStreamReader(stream));
-        StringBuilder response = new StringBuilder();
-        String line;
-
-        while ((line = reader.readLine()) != null) {
-            response.append(line);
+        if (stream == null) {
+            return "";
         }
-        reader.close();
-        return response.toString();
+        // The panel answers in UTF-8; the platform charset (e.g. cp1254) would corrupt names.
+        try (InputStream in = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                if (out.size() + read > MAX_RESPONSE_BYTES) {
+                    throw new IOException("Panel response larger than " + MAX_RESPONSE_BYTES + " bytes");
+                }
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     /**
