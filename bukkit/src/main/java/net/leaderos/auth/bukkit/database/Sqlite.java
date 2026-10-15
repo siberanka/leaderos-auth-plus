@@ -63,9 +63,15 @@ public class Sqlite extends Database {
         HikariConfig hikariConfig = new HikariConfig();
         hikariConfig.setDriverClassName("org.sqlite.JDBC");
         hikariConfig.setJdbcUrl("jdbc:sqlite:" + dbFilename);
+        // One connection: SQLite has a single writer, so this serializes writes instead of failing them.
         hikariConfig.setMaximumPoolSize(1);
-        hikariConfig.setConnectionInitSql(
-                "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA journal_mode = WAL;");
+        hikariConfig.setPoolName("LeaderOS-Auth-SQLite");
+        // Pragmas as driver properties: an init SQL string only ever ran its first statement, so WAL and
+        // synchronous=NORMAL were never applied before.
+        hikariConfig.addDataSourceProperty("journal_mode", "WAL");
+        hikariConfig.addDataSourceProperty("synchronous", "NORMAL");
+        hikariConfig.addDataSourceProperty("foreign_keys", "true");
+        hikariConfig.addDataSourceProperty("busy_timeout", "10000");
         dataSource = new HikariDataSource(hikariConfig);
 
         boolean success = executeStatement(replacePrefix(initPlayer));

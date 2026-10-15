@@ -48,9 +48,24 @@ public class Mysql extends Database {
                 plugin.getConfigFile().getSettings().getDatabase().getJdbcurlProperties());
         hikariConfig.setUsername(plugin.getConfigFile().getSettings().getDatabase().getMysqlUsername());
         hikariConfig.setPassword(plugin.getConfigFile().getSettings().getDatabase().getMysqlPassword());
+        hikariConfig.setPoolName("LeaderOS-Auth-MySQL");
+        // Small pool: auth work is short and bursty; idle connections are kept alive and recycled
+        // before MySQL's wait_timeout closes them.
+        hikariConfig.setMaximumPoolSize(8);
+        hikariConfig.setMinimumIdle(2);
+        hikariConfig.setConnectionTimeout(10_000L);
+        hikariConfig.setKeepaliveTime(300_000L);
+        hikariConfig.setMaxLifetime(1_800_000L);
         hikariConfig.addDataSourceProperty("cachePrepStmts", "true");
-        hikariConfig.addDataSourceProperty("prepStmtCacheSize", "50");
-        hikariConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "1024");
+        hikariConfig.addDataSourceProperty("prepStmtCacheSize", "250");
+        hikariConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        hikariConfig.addDataSourceProperty("useServerPrepStmts", "true");
+        hikariConfig.addDataSourceProperty("useLocalSessionState", "true");
+        hikariConfig.addDataSourceProperty("rewriteBatchedStatements", "true");
+        hikariConfig.addDataSourceProperty("cacheResultSetMetadata", "true");
+        hikariConfig.addDataSourceProperty("cacheServerConfiguration", "true");
+        hikariConfig.addDataSourceProperty("elideSetAutoCommits", "true");
+        hikariConfig.addDataSourceProperty("maintainTimeStats", "false");
 
         if (debug) {
             plugin.getLogger().info("JDBC URL: " + hikariConfig.getJdbcUrl());

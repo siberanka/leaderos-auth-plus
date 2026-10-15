@@ -181,7 +181,11 @@ public abstract class Database {
     }
 
     protected boolean executeStatement(String statement) {
-        try (Connection conn = getConnection();
+        Connection connection = getConnection();
+        if (connection == null) {
+            return false;
+        }
+        try (Connection conn = connection;
                 PreparedStatement stmt = conn.prepareStatement(statement)) {
             if (debug)
                 plugin.getLogger().info("Executing statement: " + statement);

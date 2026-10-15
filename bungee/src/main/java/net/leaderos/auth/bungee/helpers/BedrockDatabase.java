@@ -33,9 +33,17 @@ public class BedrockDatabase {
                     + config.getMysqlDatabase() + config.getJdbcurlProperties());
             hikari.setUsername(config.getMysqlUsername());
             hikari.setPassword(config.getMysqlPassword());
+            // Logins wait for this database, so fail fast instead of holding the login.
             hikari.setMaximumPoolSize(4);
+            hikari.setMinimumIdle(1);
             hikari.setConnectionTimeout(3000);
+            hikari.setKeepaliveTime(300_000L);
+            hikari.setMaxLifetime(1_800_000L);
             hikari.setPoolName("LeaderOS-Auth-Bedrock");
+            hikari.addDataSourceProperty("cachePrepStmts", "true");
+            hikari.addDataSourceProperty("useServerPrepStmts", "true");
+            hikari.addDataSourceProperty("useLocalSessionState", "true");
+            hikari.addDataSourceProperty("cacheServerConfiguration", "true");
             dataSource = new HikariDataSource(hikari);
             store = new BedrockLinkStore(dataSource, config.getPrefix(), RegistrationSecurityStore.Dialect.MYSQL,
                     (message, throwable) -> plugin.getLogger().severe(message
