@@ -2,7 +2,7 @@
 
 LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplarıyla giriş yapmasını, kayıt olmasını ve iki adımlı doğrulamayı (2FA) tamamlamasını sağlar. Bu belge kurulum, ağ yapıları, tüm yapılandırma anahtarları, güvenlik modeli ve sorun giderme için başvuru kaynağıdır.
 
-> Sürüm: **1.1.1-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
+> Sürüm: **1.2.0-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
 
 ---
 
@@ -186,7 +186,8 @@ Tüm anahtarlar `settings:` altındadır.
 | `bedrock.enabled` | `true` | Bedrock oyuncularına giriş/kayıt/2FA formları |
 | `bedrock.form-delay` | `40` | İlk form gecikmesi (tick; 20 tick = 1 sn) |
 | `bedrock.trust-xbox` | `false` | Xbox (XUID) bağıyla şifresiz giriş — bkz. [bölüm 8](#8-bedrock--geyser--floodgate) |
-| `bedrock.trust-max-age-days` | `30` | Bağın son şifreli girişten sonra geçerli kaldığı gün (1–365) |
+| `bedrock.trust-idle-days` | `7` | Bedrock oturumu: bu kadar gün hiç giriş yapılmazsa şifre yeniden istenir (1–365) |
+| `bedrock.trust-max-age-days` | `30` | Aktif oyuncudan da en geç bu kadar günde bir şifre istenir (1–365) |
 
 #### Kayıt limiti, yan hesap ve Discord
 
@@ -232,6 +233,7 @@ Tüm anahtarlar `settings:` altındadır.
 | `messaging.secret` | `""` | Ortak gizli; boşsa BungeeGuard token'ı |
 | `messaging.require-signature` | `true` | İmzasız mesajları reddet. **Açık bırakın** |
 | `bedrock.trust-xbox` | `false` | Bağlı XUID'li Bedrock oyuncusu auth sunucusunu atlar (Floodgate + MySQL gerekir) |
+| `bedrock.trust-idle-days` | `7` | Auth sunucusuyla aynı olmalı |
 | `bedrock.trust-max-age-days` | `30` | Auth sunucusuyla aynı olmalı |
 | `bedrock.database.*` | MySQL varsayılanları | Auth sunucusuyla **aynı** MySQL veritabanı ve önek |
 | `allowed-commands` | giriş/kayıt/2FA komutları | Doğrulanmamış oyuncunun kullanabileceği komutlar |
@@ -250,7 +252,8 @@ Bukkit ile ortak anahtarlar (`lang`, `url`, `api-key`, `debug-mode`, `session`, 
 | `bedrock.forms` | `true` | Limbo'da Bedrock formları (Floodgate gerekir) |
 | `bedrock.form-delay-millis` | `2000` | İlk form gecikmesi (ms) |
 | `bedrock.trust-xbox` | `false` | Xbox (XUID) bağıyla şifresiz giriş |
-| `bedrock.trust-max-age-days` | `30` | Bağın geçerlilik süresi (gün) |
+| `bedrock.trust-idle-days` | `7` | Bedrock oturumu: hareketsizlik sınırı (gün) |
+| `bedrock.trust-max-age-days` | `30` | En geç bu kadar günde bir şifre (gün) |
 | `custom-world.enabled` | `false` | Limbo için özel dünya |
 | `custom-world.file` | `world.schem` | `plugins/leaderosauth/` içindeki şematik |
 | `custom-world.world-ticks` | `1000` | Dünya saati |
@@ -352,8 +355,28 @@ Kapatılan veya hatalı doldurulan form kısa bir beklemeden sonra yeniden göst
 2. Sonraki girişlerde aynı XUID'ye sahip Floodgate oyuncusu şifre girmeden girer.
 3. Karar **asla isim önekine (`.`) bakılarak verilmez**; kimlik her zaman Floodgate API'sinden okunur. Aynı isimle gelen Java oyuncusu veya başka bir Xbox hesabı güvenilmez.
 4. Bir hesap ilk bağını korur. Başka bir Xbox hesabı şifreyle girse bile bağı devralamaz; konsola uyarı yazılır.
-5. Bağ, son şifreli girişten sonra `trust-max-age-days` gün geçerlidir; şifresiz girişler süreyi uzatmaz.
-6. `/leaderosauth unlinkbedrock <oyuncu>` bağı kaldırır (Xbox hesabı değiştiğinde veya şifre sızdığında).
+5. `/leaderosauth unlinkbedrock <oyuncu>` bağı kaldırır (Xbox hesabı değiştiğinde veya şifre sızdığında).
+
+#### Bedrock oturumu (AuthMe benzeri)
+
+Xbox ile otomatik giriş, AuthMe'deki oturum sistemine benzer şekilde **süreli** çalışır ve veritabanında (`bedrock_links_v2` tablosu) tutulur. Bu oturum **yalnızca Xbox girişini** kapsar; panelin kendi oturum sistemi (`session: true`) ayrıdır ve bundan etkilenmez.
+
+| Kural | Ayar | Varsayılan | Etki |
+|---|---|---|---|
+| Hareketsizlik sınırı | `trust-idle-days` | 7 gün | Oyuncu bu kadar gün **hiç girmezse** şifre yeniden istenir. Her Xbox girişi ve her çıkış süreyi baştan başlatır |
+| Mutlak sınır | `trust-max-age-days` | 30 gün | Her gün oynayan oyuncudan da en geç bu kadar günde bir şifre istenir; oyuncu şifresini ve site hesabını unutmaz |
+
+Örnek (varsayılanlarla): oyuncu 1. gün şifreyle girip hesabını bağlar. Her gün oynadığı sürece Xbox ile otomatik girer; 31. gün bir kez şifre ister. Oyuncu 8 gün hiç girmezse sonraki girişte şifre ister. Şifreli her giriş iki süreyi de sıfırlar.
+
+Süre dolduğunda oyuncuya *"Xbox ile otomatik giriş oturumunun süresi doldu…"* mesajı gösterilir ve normal giriş formu açılır.
+
+Güvenlik ayrıntıları:
+
+- Oturumun kontrolü ve uzatılması **tek bir koşullu veritabanı güncellemesi** ile yapılır; eşzamanlı giriş, çıkış veya `unlinkbedrock` yarışa giremez.
+- Süresi dolmuş bir oturum çıkışla veya başka bir yolla yeniden canlanmaz; yalnızca şifreli giriş (veya kayıt) yeni oturum başlatır.
+- Gelecek tarihli zaman damgaları (saat geri alınması, elle değiştirilmiş kayıt) güvenilir sayılmaz.
+- Bir yıl boyunca ne kullanılan ne de şifreyle doğrulanan bağlar açılışta otomatik silinir.
+- BungeeCord'da proxy, oturumu oyuncu proxy'ye girerken kontrol eder ve oyuncu ağdan çıkınca uzatır; auth sunucusu da aynı tabloyu kullanır, bu yüzden iki tarafta `trust-idle-days` ve `trust-max-age-days` aynı olmalıdır.
 
 > **Önemli:** Güvenilen girişte 2FA istemi de atlanır; Xbox Live oturumu faktör sayılır. Bu özellik yalnızca Geyser'de `validate-bedrock-login: true` iken güvenlidir — XUID'yi güvenilir yapan budur.
 
@@ -459,7 +482,7 @@ Eklenti AuthMe API'sini sağlar (`provides: AuthMe`); AuthMe'ye bağımlı eklen
 | Tablo | İçerik |
 |---|---|
 | `registration_accounts_v2`, `registration_links_v2`, `registration_reservations_v2` | Kayıt limiti ve hesap–IP grafiği |
-| `bedrock_links_v1` | Hesap → XUID bağları |
+| `bedrock_links_v2` | Hesap → XUID bağları ve Bedrock oturumu (`verified_at`: son şifreli giriş, `last_seen_at`: son giriş/çıkış) |
 | `playertable`, `iptable` | Yan hesap bildirim geçmişi |
 
 Eski sürümlerin tabloları ilk açılışta otomatik ve tekrar çalıştırılabilir biçimde yeni şemaya aktarılır. Birden çok sunucu aynı verileri kullanacaksa MySQL tercih edin.
@@ -480,6 +503,13 @@ Eski sürümlerin tabloları ilk açılışta otomatik ve tekrar çalıştırıl
 
 Yapılandırma değişikliği yoktur; jar'ları değiştirmeniz yeterlidir.
 
+### 1.1.x → 1.2.0
+
+- Yeni anahtar `bedrock.trust-idle-days` (varsayılan 7) otomatik eklenir. Xbox güveni kullanıyorsanız auth sunucusu ve proxy'de aynı değeri verin.
+- Mevcut Xbox bağları ilk açılışta `bedrock_links_v1` tablosundan `bedrock_links_v2` tablosuna taşınır ve eski tablo silinir. Oturum, son şifreli girişten başlar.
+- BungeeCord'da Xbox güveni kullanıyorsanız auth sunucusunu ve proxy'yi birlikte güncelleyin (ortak tablo değişti).
+- SQLite artık gerçekten WAL modunda çalışır (önceki sürümlerde bu ayar uygulanmıyordu); ek işlem gerekmez.
+
 ---
 
 ## 14. Sorun giderme
@@ -498,7 +528,7 @@ Yapılandırma değişikliği yoktur; jar'ları değiştirmeniz yeterlidir.
 | Bedrock oyuncusu backend'e bağlanırken zaman aşımı | `send-floodgate-data: true` ama backend'de Floodgate yok | Tüm backend'lere Floodgate + aynı `key.pem` |
 | `Too many connections from your IP address!` | `max-join-per-ip` aşıldı | Değeri artırın; debug'da `Refused <oyuncu> from <ip>` satırı görünür |
 | Aynı isimle girişte "You are already connected" | Farklı IP/UUID'den aynı isim | Beklenen güvenlik davranışı |
-| Bağlı Bedrock oyuncusu yine de şifre istiyor | Bağ süresi doldu, farklı XUID veya trust kapalı | Şifreyle bir kez girin (bağ yenilenir); farklı Xbox hesabıysa `unlinkbedrock` |
+| Bağlı Bedrock oyuncusu yine de şifre istiyor | Oturum süresi doldu (`trust-idle-days` / `trust-max-age-days`), farklı XUID veya trust kapalı | Şifreyle bir kez girin (oturum yenilenir); farklı Xbox hesabıysa `unlinkbedrock`. Debug modunda `Bedrock session of <oyuncu>: EXPIRED_IDLE/EXPIRED_AGE/OTHER_XUID` satırı nedeni gösterir |
 
 Ayrıntılı inceleme için `debug-mode: ENABLED` yapın. Sorun çözülünce `ONLY_ERRORS`'a geri alın; debug çıktısında panel cevapları görünür.
 

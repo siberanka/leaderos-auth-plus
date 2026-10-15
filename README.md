@@ -10,7 +10,7 @@
 
 **Minecraft sunucuları için LeaderOS panel kimlik doğrulama eklentisi.** **Bukkit/Spigot/Paper/Folia**, **BungeeCord** ve **Velocity** proxy sunucularını destekler.
 
-> **Sürüm:** 1.1.1-siberanka
+> **Sürüm:** 1.2.0-siberanka
 > **Yazarlar:** leaderos, efekurbann, siberanka
 
 > 📖 Ayrıntılı Türkçe belge: **[WIKI.md](WIKI.md)** — kurulum, tüm yapılandırma anahtarları, güvenlik modeli, sorun giderme.
@@ -38,7 +38,8 @@
 
 #### 📱 Bedrock / Floodgate Desteği (Bukkit + Velocity)
 - **Otomatik Form Menüleri** — Bedrock oyuncularına Floodgate `CustomForm` arayüzü ile giriş, kayıt ve 2FA formları gönderilir (Bukkit'te ve Velocity auth limbosunda)
-- **Xbox (XUID) Güveni — isteğe bağlı, varsayılan kapalı** — `bedrock.trust-xbox: true` ile hesap, Floodgate oyuncusu şifresiyle (ve gerekiyorsa 2FA ile) giriş yaptığında veya kayıt olduğunda o oyuncunun XUID'sine bağlanır; sonraki girişlerde yalnızca Floodgate API'sinin doğruladığı aynı XUID şifresiz girer. Karar **asla** isim önekiyle (`.`) verilmez; başka bir Xbox hesabı bağı devralamaz; bağ son şifreli girişten sonra `trust-max-age-days` gün geçerlidir; `/leaderosauth unlinkbedrock <oyuncu>` ile kaldırılır
+- **Xbox (XUID) Güveni — isteğe bağlı, varsayılan kapalı** — `bedrock.trust-xbox: true` ile hesap, Floodgate oyuncusu şifresiyle (ve gerekiyorsa 2FA ile) giriş yaptığında veya kayıt olduğunda o oyuncunun XUID'sine bağlanır; sonraki girişlerde yalnızca Floodgate API'sinin doğruladığı aynı XUID şifresiz girer. Karar **asla** isim önekiyle (`.`) verilmez; başka bir Xbox hesabı bağı devralamaz; `/leaderosauth unlinkbedrock <oyuncu>` ile kaldırılır
+- **Bedrock oturumu (AuthMe benzeri, yalnızca Xbox girişi için)** — Her Xbox girişi ve çıkışı oturumu uzatır; oyuncu `trust-idle-days` gün (varsayılan 7) hiç girmezse şifre yeniden istenir. Aktif oyuncudan da en geç `trust-max-age-days` günde (varsayılan 30) bir şifre istenir; böylece oyuncu şifresini ve site hesabını unutmaz. Süre dolduğunda oyuncuya nedeni söylenir. Panel oturumu (`session`) bundan etkilenmez
 - **Yapılandırılabilir Gecikme** — Formlar, oyuncu girdikten sonra yapılandırılabilir bir gecikmeyle gösterilir (varsayılan: 2 saniye)
 - **Exploit Korumaları** — Form kilidi (çift gönderimi engeller), gönderimler arası bekleme süresi, oturum durumu doğrulama
 - **Otomatik Yeniden Gönderim** — Hata veya geçersiz giriş sonrasında formlar otomatik yeniden gösterilir
@@ -90,9 +91,9 @@
 ### Kurulum
 
 1. Platformunuza uygun JAR dosyasını indirin:
-   - `leaderos-auth-bukkit-1.1.1-siberanka.jar` — Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.1.1-siberanka.jar` — BungeeCord
-   - `leaderos-auth-velocity-1.1.1-siberanka.jar` — Velocity (LimboAPI gerektirir)
+   - `leaderos-auth-bukkit-1.2.0-siberanka.jar` — Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.2.0-siberanka.jar` — BungeeCord
+   - `leaderos-auth-velocity-1.2.0-siberanka.jar` — Velocity (LimboAPI gerektirir)
 2. JAR dosyasını sunucunuzun `plugins/` dizinine yerleştirin
 3. Sunucuyu başlatarak yapılandırma dosyalarını oluşturun
 4. `config.yml` dosyasını LeaderOS panel URL'niz ve API anahtarınızla düzenleyin
@@ -148,7 +149,8 @@
 
 #### 📱 Bedrock / Floodgate Support (Bukkit + Velocity)
 - **Automatic Form Menus** — Bedrock players receive Floodgate `CustomForm` UI for login, register, and TFA (on Bukkit and in the Velocity auth limbo)
-- **Xbox (XUID) Trust — optional, off by default** — With `bedrock.trust-xbox: true` an account is bound to the XUID of the Floodgate player that logs in with its password (and TFA when required) or registers; later logins skip the password only for that same XUID, as verified by the Floodgate API. The decision **never** relies on the name prefix (`.`); another Xbox account can never take over a binding; a binding stays valid for `trust-max-age-days` days after the last password login; remove it with `/leaderosauth unlinkbedrock <player>`
+- **Xbox (XUID) Trust — optional, off by default** — With `bedrock.trust-xbox: true` an account is bound to the XUID of the Floodgate player that logs in with its password (and TFA when required) or registers; later logins skip the password only for that same XUID, as verified by the Floodgate API. The decision **never** relies on the name prefix (`.`); another Xbox account can never take over a binding; remove it with `/leaderosauth unlinkbedrock <player>`
+- **Bedrock session (AuthMe style, Xbox login only)** — Every Xbox login and logout extends the session; after `trust-idle-days` days (default 7) without any login the password is required again. Active players are asked for the password at least every `trust-max-age-days` days (default 30), so they keep their password and website account. Players are told why when it expires. The panel session (`session`) is not affected
 - **Configurable Delay** — Forms appear after a configurable delay (default: 2 seconds after join)
 - **Exploit Protections** — Form lock (prevents double-submit), cooldown between submissions, session state validation
 - **Auto Re-send** — Forms re-appear automatically after errors or invalid input
@@ -200,9 +202,9 @@
 ### Installation
 
 1. Download the appropriate JAR for your platform:
-   - `leaderos-auth-bukkit-1.1.1-siberanka.jar` for Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.1.1-siberanka.jar` for BungeeCord
-   - `leaderos-auth-velocity-1.1.1-siberanka.jar` for Velocity (requires LimboAPI)
+   - `leaderos-auth-bukkit-1.2.0-siberanka.jar` for Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.2.0-siberanka.jar` for BungeeCord
+   - `leaderos-auth-velocity-1.2.0-siberanka.jar` for Velocity (requires LimboAPI)
 2. Place the JAR in your server's `plugins/` directory
 3. Start the server to generate config files
 4. Edit `config.yml` with your LeaderOS panel URL and API key
@@ -298,7 +300,8 @@ settings:
     form-delay: 40  # tick (20 = 1 saniye / 1 second)
     # Xbox (XUID) güveni / Xbox (XUID) trust - varsayılan kapalı / off by default
     trust-xbox: false
-    trust-max-age-days: 30
+    trust-idle-days: 7      # bu kadar gün giriş yoksa şifre / password after this many idle days
+    trust-max-age-days: 30  # en geç bu kadar günde bir şifre / password at least this often
 
   # Yan hesap bildirimi için Discord ayarları / Discord Webhook settings for Alt Account tracking
   discord:
@@ -395,6 +398,7 @@ settings:
   # Xbox güveni (auth sunucusuyla paylaşılan MySQL) / Xbox trust (MySQL shared with the auth server)
   bedrock:
     trust-xbox: false
+    trust-idle-days: 7      # auth sunucusuyla aynı / same as the auth server
     trust-max-age-days: 30
     database:
       mysql-hostname: "localhost"
@@ -416,6 +420,7 @@ settings:
     forms: true         # auth limbosunda Bedrock formları / Bedrock forms in the auth limbo
     form-delay-millis: 2000
     trust-xbox: false
+    trust-idle-days: 7
     trust-max-age-days: 30
 ```
 
@@ -429,9 +434,9 @@ mvn clean package -DskipTests
 ```
 
 Çıktı / Output JARs:
-- `bukkit/target/leaderos-auth-bukkit-1.1.1-siberanka.jar`
-- `bungee/target/leaderos-auth-bungee-1.1.1-siberanka.jar`
-- `velocity/target/leaderos-auth-velocity-1.1.1-siberanka.jar`
+- `bukkit/target/leaderos-auth-bukkit-1.2.0-siberanka.jar`
+- `bungee/target/leaderos-auth-bungee-1.2.0-siberanka.jar`
+- `velocity/target/leaderos-auth-velocity-1.2.0-siberanka.jar`
 
 ---
 
