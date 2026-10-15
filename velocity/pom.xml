@@ -10,7 +10,7 @@
     </parent>
 
     <artifactId>leaderos-auth-velocity</artifactId>
-    <version>1.1.1-siberanka</version>
+    <version>1.2.0-siberanka</version>
     <packaging>jar</packaging>
 
     <properties>
