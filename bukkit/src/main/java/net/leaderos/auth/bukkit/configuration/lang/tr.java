@@ -79,6 +79,7 @@ public class tr extends Language {
 
         private String bedrockNotLinked = "{prefix} &e{player} &cadlı hesabın Bedrock (Xbox) giriş güveni yok.";
 
+        private Dialog dialog = new Dialog();
         private Register register = new Register();
         private Login login = new Login();
         private Tfa tfa = new Tfa();
@@ -166,6 +167,22 @@ public class tr extends Language {
                 private String codeLabel = "TFA Kodu";
                 private String submitButton = "Doğrula";
             }
+        }
+
+        @Getter
+        @Setter
+        public static class Dialog extends Language.Messages.Dialog {
+            private String title = "Giriş yap";
+            private String body = "Yazdığınız metin ekranda görünür.";
+            private String passwordLabel = "Şifre";
+            private String tfaLabel = "İki aşamalı doğrulama kodu";
+            private String submit = "Gönder";
+            private String cancel = "İptal";
+            private String wrongPassword = "Şifre yanlış, kalan deneme: {remaining}";
+            private String tooManyAttempts = "Çok fazla başarısız deneme.";
+            private String timedOut = "Giriş penceresi kapatıldı veya süresi doldu.";
+            private String alreadyConnecting = "Bir bağlantı zaten devam ediyor.";
+            private String tfaWrong = "Doğrulama kodu yanlış.";
         }
 
         @Getter

@@ -67,6 +67,7 @@ public class JoinListener implements Listener {
                         () -> plugin.getBedrockTrust().sendExpired(player), 20L);
             }
 
+            net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD.consumeAuthenticated(player.getUniqueId(), System.currentTimeMillis());
             if (session.isAuthenticated()) {
                 ChatUtil.sendMessage(player, xboxTrusted
                         ? plugin.getLangFile().getMessages().getLogin().getBedrockTrusted()

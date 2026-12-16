@@ -80,6 +80,7 @@ public class en extends Language {
 
         private String bedrockNotLinked = "{prefix} &e{player} &chas no Bedrock (Xbox) login trust.";
 
+        private Dialog dialog = new Dialog();
         private Register register = new Register();
         private Login login = new Login();
         private Tfa tfa = new Tfa();
@@ -167,6 +168,11 @@ public class en extends Language {
                 private String codeLabel = "TFA Code";
                 private String submitButton = "Verify";
             }
+        }
+
+        @Getter
+        @Setter
+        public static class Dialog extends Language.Messages.Dialog {
         }
 
         @Getter

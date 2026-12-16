@@ -42,7 +42,14 @@ public class ConnectionListener implements Listener {
 
         String playerName = event.getName();
         UUID uniqueId = event.getUniqueId();
-        plugin.getPendingSessions().remove(uniqueId);
+        synchronized (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD) {
+            if (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD.isBusy(uniqueId, System.currentTimeMillis())) {
+                event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, ChatUtil.getMessage(
+                        plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+                return;
+            }
+            plugin.getPendingSessions().remove(uniqueId);
+        }
         purgeStale(System.currentTimeMillis());
 
         Player online = plugin.getServer().getPlayerExact(playerName);
@@ -68,7 +75,14 @@ public class ConnectionListener implements Listener {
             String userAgent = UserAgentUtil.generateUserAgent(!plugin.getConfigFile().getSettings().isSession());
 
             GameSessionResponse session = AuthUtil.checkGameSession(playerName, ip, userAgent).join();
-            plugin.getPendingSessions().put(uniqueId, session);
+            synchronized (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD) {
+                if (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD.isBusy(uniqueId, System.currentTimeMillis())) {
+                    event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, ChatUtil.getMessage(
+                            plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+                    return;
+                }
+                plugin.getPendingSessions().put(uniqueId, session);
+            }
             pendingSince.put(uniqueId, System.currentTimeMillis());
 
             // If the session response status is false, handle errors
@@ -160,13 +174,20 @@ public class ConnectionListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onAsyncLoginResult(AsyncPlayerPreLoginEvent event) {
         if (event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) {
-            plugin.getPendingSessions().remove(event.getUniqueId());
-            plugin.getBedrockTrust().forget(event.getUniqueId());
+            synchronized (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD) {
+                if (!net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD.isBusy(event.getUniqueId(), System.currentTimeMillis())) {
+                    plugin.getPendingSessions().remove(event.getUniqueId());
+                    plugin.getBedrockTrust().forget(event.getUniqueId());
+                }
+            }
         }
     }
 
     private void purgeStale(long now) {
         pendingSince.entrySet().removeIf(entry -> {
+            if (net.leaderos.auth.bukkit.dialog.DialogLoginSupport.GUARD.isBusy(entry.getKey(), now)) {
+                return false;
+            }
             if (now - entry.getValue() <= 60_000L) {
                 return false;
             }

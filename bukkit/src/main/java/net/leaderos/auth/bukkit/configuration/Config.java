@@ -33,6 +33,35 @@ public class Config extends OkaeriConfig {
         @Getter
         @Setter
         public static class Settings extends OkaeriConfig {
+                @Comment("Pre-join login dialog settings")
+                private DialogLogin dialogLogin = new DialogLogin();
+
+                @Getter
+                @Setter
+                public static class DialogLogin extends OkaeriConfig {
+                        @Comment("Enable the pre-join login dialog")
+                        private boolean enabled = false;
+                        @Comment("Dialog timeout in seconds")
+                        private int timeoutSeconds = 60;
+                        @Comment("Maximum login attempts")
+                        private int maxAttempts = 3;
+                        @Comment("Action on cancel: FALLBACK or KICK")
+                        private String onCancel = "FALLBACK";
+                        @Comment("Offer registration in the dialog")
+                        private boolean register = true;
+
+                        public int getTimeoutSeconds() {
+                                return Math.max(15, Math.min(120, timeoutSeconds));
+                        }
+
+                        public int getMaxAttempts() {
+                                return Math.max(1, Math.min(10, maxAttempts));
+                        }
+
+                        public String getOnCancel() {
+                                return "KICK".equalsIgnoreCase(onCancel) ? "KICK" : "FALLBACK";
+                        }
+                }
                 @Comment("Language of plugin")
                 private String lang = "en";
 

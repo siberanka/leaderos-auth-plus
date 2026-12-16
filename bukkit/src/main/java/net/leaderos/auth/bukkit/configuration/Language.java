@@ -80,6 +80,7 @@ public class Language extends OkaeriConfig {
 
         private String bedrockNotLinked = "{prefix} &e{player} &chas no Bedrock (Xbox) login trust.";
 
+        private Dialog dialog = new Dialog();
         private Register register = new Register();
         private Login login = new Login();
         private Tfa tfa = new Tfa();
@@ -91,6 +92,22 @@ public class Language extends OkaeriConfig {
          * Command object
          */
         private Command command = new Command();
+
+        @Getter
+        @Setter
+        public static class Dialog extends OkaeriConfig {
+            private String title = "Log in";
+            private String body = "Your text is visible on screen.";
+            private String passwordLabel = "Password";
+            private String tfaLabel = "Two-factor code";
+            private String submit = "Submit";
+            private String cancel = "Cancel";
+            private String wrongPassword = "Incorrect password. Remaining attempts: {remaining}";
+            private String tooManyAttempts = "Too many unsuccessful attempts.";
+            private String timedOut = "The login dialog was closed or timed out.";
+            private String alreadyConnecting = "A connection is already in progress.";
+            private String tfaWrong = "Incorrect verification code.";
+        }
 
         @Getter
         @Setter
