@@ -186,6 +186,8 @@ public class en extends Language {
         @Getter
         @Setter
         public static class Dialog extends Language.Messages.Dialog {
+            private String confirmLabel = "Confirm password";
+            private String emailLabel = "Email";
         }
 
         @Getter

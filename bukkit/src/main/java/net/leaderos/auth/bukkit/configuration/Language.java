@@ -100,6 +100,8 @@ public class Language extends OkaeriConfig {
             private String title = "Log in";
             private String body = "Your text is visible on screen.";
             private String passwordLabel = "Password";
+            private String confirmLabel = "Confirm password";
+            private String emailLabel = "Email";
             private String tfaLabel = "Two-factor code";
             private String submit = "Submit";
             private String cancel = "Cancel";

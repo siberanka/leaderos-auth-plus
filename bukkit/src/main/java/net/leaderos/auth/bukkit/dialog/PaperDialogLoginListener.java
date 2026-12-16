@@ -20,17 +20,26 @@ import net.leaderos.auth.bukkit.configuration.Config;
 import net.leaderos.auth.bukkit.configuration.Language;
 import net.leaderos.auth.bukkit.helpers.ChatUtil;
 import net.leaderos.auth.shared.enums.ErrorCode;
+import net.leaderos.auth.shared.enums.RegisterSecondArg;
 import net.leaderos.auth.shared.enums.SessionState;
 import net.leaderos.auth.shared.helpers.AuthUtil;
+import net.leaderos.auth.shared.helpers.Placeholder;
 import net.leaderos.auth.shared.helpers.UserAgentUtil;
+import net.leaderos.auth.shared.helpers.ValidationUtil;
 import net.leaderos.auth.shared.model.response.GameSessionResponse;
 import net.leaderos.auth.shared.model.response.LoginResponse;
+import net.leaderos.auth.shared.model.response.RegisterResponse;
 import net.leaderos.auth.shared.model.response.VerifyTfaResponse;
+import net.leaderos.auth.shared.security.RegistrationDecision;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.geysermc.floodgate.api.FloodgateApi;
 
 import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -45,13 +54,25 @@ public final class PaperDialogLoginListener implements Listener {
     private static final class Pending {
         private final UUID uuid;
         private final PlayerConfigurationConnection connection;
-        private final String input;
-        private final CompletableFuture<String> future = new CompletableFuture<>();
+        private final List<Input> inputs;
+        private final CompletableFuture<Map<String, String>> future = new CompletableFuture<>();
 
-        private Pending(UUID uuid, PlayerConfigurationConnection connection, String input) {
+        private Pending(UUID uuid, PlayerConfigurationConnection connection, List<Input> inputs) {
             this.uuid = uuid;
             this.connection = connection;
-            this.input = input;
+            this.inputs = inputs;
+        }
+    }
+
+    private static final class Input {
+        private final String key;
+        private final String label;
+        private final int maxLength;
+
+        private Input(String key, String label, int maxLength) {
+            this.key = key;
+            this.label = label;
+            this.maxLength = maxLength;
         }
     }
 
@@ -73,7 +94,9 @@ public final class PaperDialogLoginListener implements Listener {
             return;
         }
         GameSessionResponse session = plugin.getPendingSessions().get(uuid);
-        if (session == null || session.getState() != SessionState.LOGIN_REQUIRED || skipBedrock(uuid)) {
+        if (session == null || (session.getState() != SessionState.LOGIN_REQUIRED
+                && (session.getState() != SessionState.REGISTER_REQUIRED
+                || !plugin.getConfigFile().getSettings().getDialogLogin().isRegister())) || skipBedrock(uuid)) {
             return;
         }
         Config.Settings.DialogLogin settings = plugin.getConfigFile().getSettings().getDialogLogin();
@@ -90,7 +113,11 @@ public final class PaperDialogLoginListener implements Listener {
             }
         }
         try {
-            login(connection, uuid, name, session, settings.getMaxAttempts(), deadline);
+            if (session.getState() == SessionState.REGISTER_REQUIRED) {
+                register(connection, uuid, name, session, settings.getMaxAttempts(), deadline);
+            } else {
+                login(connection, uuid, name, session, settings.getMaxAttempts(), deadline);
+            }
         } catch (Exception ignored) {
             if (ignored instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -178,17 +205,123 @@ public final class PaperDialogLoginListener implements Listener {
         }
     }
 
+    private void register(PlayerConfigurationConnection connection, UUID uuid, String name, GameSessionResponse session,
+                          int attempts, long deadline) throws Exception {
+        Language.Messages.Dialog dialog = plugin.getLangFile().getMessages().getDialog();
+        Language.Messages.Register messages = plugin.getLangFile().getMessages().getRegister();
+        RegisterSecondArg secondType = plugin.getConfigFile().getSettings().getRegisterSecondArg();
+        boolean emailRequired = secondType == RegisterSecondArg.EMAIL;
+        String secondKey = emailRequired ? "email" : "confirm";
+        List<Input> inputs = Arrays.asList(new Input("password", dialog.getPasswordLabel(), 32),
+                new Input(secondKey, emailRequired ? dialog.getEmailLabel() : dialog.getConfirmLabel(), emailRequired ? 100 : 32));
+        String notice = dialog.getBody();
+        while (attempts > 0 && remaining(deadline) > 0) {
+            Map<String, String> values = ask(connection, uuid, inputs, notice, deadline);
+            if (values == null) {
+                if ("KICK".equals(plugin.getConfigFile().getSettings().getDialogLogin().getOnCancel())) {
+                    connection.disconnect(component(dialog.getTimedOut()));
+                }
+                return;
+            }
+            String password = values.get("password");
+            String second = values.get(secondKey);
+            String error = null;
+            int min = Math.max(plugin.getConfigFile().getSettings().getMinPasswordLength(), 4);
+            if (!emailRequired && (password == null || !password.equals(second))) {
+                error = messages.getPasswordMismatch();
+            } else if (emailRequired && (second == null || second.length() > 100 || !ValidationUtil.isValidEmail(second))) {
+                error = messages.getInvalidEmail();
+            } else if (password == null || password.length() < min) {
+                error = messages.getPasswordTooShort().replace("{min}", String.valueOf(min));
+            } else if (password.length() > 32) {
+                error = messages.getPasswordTooLong().replace("{max}", "32");
+            } else if (!DialogGuard.isValidPassword(password)) {
+                error = messages.getInvalidPassword();
+            } else if (plugin.getConfigFile().getSettings().getUnsafePasswords().contains(password)) {
+                error = messages.getUnsafePassword();
+            }
+            if (error == null) {
+                if (connection.getClientAddress() == null) {
+                    return;
+                }
+                String ip = connection.getClientAddress().getHostString();
+                String agent = UserAgentUtil.generateUserAgent(!plugin.getConfigFile().getSettings().isSession());
+                RegistrationDecision decision = plugin.getAltAccountManager().reserveRegistration(ip, name);
+                if (!decision.isAllowed()) {
+                    return;
+                }
+                String reservation = decision.getReservationToken();
+                boolean completed = false;
+                try {
+                    RegisterResponse result = AuthUtil.register(name, password, emailRequired ? second : null, ip, agent)
+                            .get(remaining(deadline), TimeUnit.MILLISECONDS);
+                    if (result == null) {
+                        return;
+                    }
+                    if (result.isStatus()) {
+                        // The account now exists on the website: never fall back to chat registration here.
+                        if (!plugin.getAltAccountManager().completeRegistration(reservation, uuid, name, ip)) {
+                            plugin.getLogger().severe("Registration succeeded remotely but its security record "
+                                    + "could not be committed for " + name + ".");
+                        }
+                        if (result.isEmailVerificationRequired()
+                                && plugin.getConfigFile().getSettings().getEmailVerification().isKickAfterRegister()) {
+                            connection.disconnect(component(String.join("\n", ChatUtil.replacePlaceholders(
+                                    plugin.getLangFile().getMessages().getKickEmailNotVerified(),
+                                    new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix())))));
+                        } else {
+                            success(connection, uuid, name, session, result.getToken());
+                        }
+                        completed = true;
+                        return;
+                    }
+                    if (result.getError() == ErrorCode.REGISTER_LIMIT || result.getError() == ErrorCode.INVALID_USERNAME) {
+                        return;
+                    }
+                    if (result.getError() == ErrorCode.USERNAME_ALREADY_EXIST) {
+                        error = messages.getAlreadyRegistered();
+                    } else if (result.getError() == ErrorCode.INVALID_EMAIL) {
+                        error = messages.getInvalidEmail();
+                    } else if (result.getError() == ErrorCode.EMAIL_ALREADY_EXIST) {
+                        error = messages.getEmailInUse();
+                    } else if (result.getError() == ErrorCode.INVALID_PASSWORD) {
+                        error = messages.getInvalidPassword();
+                    } else {
+                        error = plugin.getLangFile().getMessages().getAnErrorOccurred();
+                    }
+                } finally {
+                    if (!completed) {
+                        plugin.getAltAccountManager().cancelRegistration(reservation);
+                    }
+                }
+            }
+            attempts--;
+            if (attempts <= 0) {
+                connection.disconnect(component(dialog.getTooManyAttempts()));
+                return;
+            }
+            notice = dialog.getBody() + "\n" + error;
+        }
+    }
+
     private long remaining(long deadline) {
         return Math.max(0L, deadline - System.currentTimeMillis());
     }
 
     private String ask(PlayerConfigurationConnection connection, UUID uuid, String input, String label,
                        String notice, long deadline) throws Exception {
+        Map<String, String> values = ask(connection, uuid,
+                Collections.singletonList(new Input(input, label, input.equals("code") ? 8 : 64)), notice, deadline);
+        return values == null ? CANCEL : values.get(input);
+    }
+
+    private Map<String, String> ask(PlayerConfigurationConnection connection, UUID uuid, List<Input> inputs,
+                                    String notice, long deadline) throws Exception {
         String nonce = DialogLoginSupport.GUARD.newNonce(uuid, connection);
         if (nonce == null) {
             throw new IllegalStateException();
         }
-        Pending item = new Pending(uuid, connection, input);
+        Pending item = new Pending(uuid, connection, inputs);
         pending.put(nonce, item);
         try {
             Language.Messages.Dialog messages = plugin.getLangFile().getMessages().getDialog();
@@ -196,9 +329,13 @@ public final class PaperDialogLoginListener implements Listener {
                     DialogAction.customClick(Key.key("leaderosauth", "dlg/" + nonce), null));
             ActionButton no = ActionButton.create(component(messages.getCancel()), null, 150,
                     DialogAction.customClick(Key.key("leaderosauth", "dlgc/" + nonce), null));
+            List<DialogInput> dialogInputs = new ArrayList<>();
+            for (Input input : inputs) {
+                dialogInputs.add(DialogInput.text(input.key, 200, component(input.label), true, "", input.maxLength, null));
+            }
             DialogBase base = DialogBase.create(component(messages.getTitle()), null, true, false,
                     DialogBase.DialogAfterAction.CLOSE, Collections.singletonList(DialogBody.plainMessage(component(notice))),
-                    Collections.singletonList(DialogInput.text(input, 200, component(label), true, "", input.equals("code") ? 8 : 64, null)));
+                    dialogInputs);
             Dialog dialog = Dialog.create(factory -> factory.empty().base(base).type(DialogType.confirmation(yes, no)));
             connection.getAudience().showDialog(dialog);
             return item.future.get(remaining(deadline), TimeUnit.MILLISECONDS);
@@ -229,7 +366,17 @@ public final class PaperDialogLoginListener implements Listener {
         }
         pending.remove(nonce, item);
         DialogResponseView view = event.getDialogResponseView();
-        item.future.complete(cancel ? CANCEL : view == null ? null : view.getText(item.input));
+        if (cancel) {
+            item.future.complete(null);
+            return;
+        }
+        Map<String, String> values = new HashMap<>();
+        if (view != null) {
+            for (Input input : item.inputs) {
+                values.put(input.key, view.getText(input.key));
+            }
+        }
+        item.future.complete(values);
     }
 
     @EventHandler

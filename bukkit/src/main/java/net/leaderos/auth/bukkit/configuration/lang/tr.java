@@ -185,6 +185,8 @@ public class tr extends Language {
         @Getter
         @Setter
         public static class Dialog extends Language.Messages.Dialog {
+            private String confirmLabel = "Şifre tekrarı";
+            private String emailLabel = "E-posta";
             private String title = "Giriş yap";
             private String body = "Yazdığınız metin ekranda görünür.";
             private String passwordLabel = "Şifre";

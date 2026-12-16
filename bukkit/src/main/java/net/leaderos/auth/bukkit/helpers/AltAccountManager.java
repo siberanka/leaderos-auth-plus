@@ -255,6 +255,10 @@ public class AltAccountManager {
     }
 
     public boolean completeRegistration(String token, Player player, String ip) {
+        return completeRegistration(token, player.getUniqueId(), player.getName(), ip);
+    }
+
+    public boolean completeRegistration(String token, java.util.UUID uuid, String name, String ip) {
         if (plugin.getConfigFile().getSettings().getAltGuard().isEnabled()) {
             if (token != null) {
                 cancelRegistration(token);
@@ -269,10 +273,10 @@ public class AltAccountManager {
         }
         if (token == null) {
             return plugin.getDatabase().recordAuthenticatedAccount(
-                    player.getUniqueId().toString(), player.getName(), ip);
+                    uuid.toString(), name, ip);
         }
         return plugin.getDatabase().commitRegistration(token,
-                player.getUniqueId().toString(), player.getName(), ip);
+                uuid.toString(), name, ip);
     }
 
     public void cancelRegistration(String token) {
