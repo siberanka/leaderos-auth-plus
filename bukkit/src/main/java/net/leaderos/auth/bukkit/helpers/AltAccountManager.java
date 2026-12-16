@@ -259,12 +259,6 @@ public class AltAccountManager {
     }
 
     public boolean completeRegistration(String token, java.util.UUID uuid, String name, String ip) {
-        if (plugin.getConfigFile().getSettings().getAltGuard().isEnabled()) {
-            if (token != null) {
-                cancelRegistration(token);
-            }
-            return true;
-        }
         if (token == null && !plugin.getConfigFile().getSettings().getAltTracker().isEnabled()) {
             return true;
         }

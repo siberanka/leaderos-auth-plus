@@ -84,18 +84,28 @@ public final class PaperDialogLoginListener implements Listener {
     public void onConfigure(AsyncPlayerConnectionConfigureEvent event) {
         PlayerConfigurationConnection connection = event.getConnection();
         UUID uuid = connection.getProfile().getId();
-        if (DialogLoginSupport.GUARD.isAuthenticatedByOther(uuid, connection, System.currentTimeMillis())) {
-            connection.disconnect(component(plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+        if (uuid == null) {
             return;
         }
+        GameSessionResponse session;
+        SessionState state;
+        // Ownership check and state snapshot are atomic with success(): another connection of the same
+        // name either sees the dialog-authenticated owner flag or a state that still needs a password.
+        synchronized (DialogLoginSupport.GUARD) {
+            if (DialogLoginSupport.GUARD.isAuthenticatedByOther(uuid, connection, System.currentTimeMillis())) {
+                connection.disconnect(component(plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+                return;
+            }
+            session = plugin.getPendingSessions().get(uuid);
+            state = session == null ? null : session.getState();
+        }
         String name = connection.getProfile().getName();
-        if (uuid == null || name == null || !name.matches("[A-Za-z0-9_]{1,16}")
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")
                 || !plugin.getConfigFile().getSettings().getDialogLogin().isEnabled()) {
             return;
         }
-        GameSessionResponse session = plugin.getPendingSessions().get(uuid);
-        if (session == null || (session.getState() != SessionState.LOGIN_REQUIRED
-                && (session.getState() != SessionState.REGISTER_REQUIRED
+        if (session == null || (state != SessionState.LOGIN_REQUIRED
+                && (state != SessionState.REGISTER_REQUIRED
                 || !plugin.getConfigFile().getSettings().getDialogLogin().isRegister())) || skipBedrock(uuid)) {
             return;
         }
@@ -113,7 +123,7 @@ public final class PaperDialogLoginListener implements Listener {
             }
         }
         try {
-            if (session.getState() == SessionState.REGISTER_REQUIRED) {
+            if (state == SessionState.REGISTER_REQUIRED) {
                 register(connection, uuid, name, session, settings.getMaxAttempts(), deadline);
             } else {
                 login(connection, uuid, name, session, settings.getMaxAttempts(), deadline);
@@ -396,13 +406,15 @@ public final class PaperDialogLoginListener implements Listener {
         if (!connection.isConnected()) {
             return;
         }
-        if (plugin.getPendingSessions().get(uuid) != session) {
-            connection.disconnect(component(plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
-            return;
+        synchronized (DialogLoginSupport.GUARD) {
+            if (plugin.getPendingSessions().get(uuid) != session) {
+                connection.disconnect(component(plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+                return;
+            }
+            session.setToken(token);
+            session.setState(SessionState.AUTHENTICATED);
+            DialogLoginSupport.GUARD.markAuthenticated(uuid, connection, System.currentTimeMillis());
         }
-        session.setToken(token);
-        session.setState(SessionState.AUTHENTICATED);
-        DialogLoginSupport.GUARD.markAuthenticated(uuid, connection, System.currentTimeMillis());
         ChatUtil.sendConsoleInfo(name + " logged in with the pre-join dialog.");
     }
 
