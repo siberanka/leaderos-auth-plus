@@ -5,6 +5,8 @@ import net.leaderos.auth.bukkit.Bukkit;
 import net.leaderos.auth.shared.security.RegistrationDecision;
 import net.leaderos.auth.shared.security.BedrockLinkStore;
 import net.leaderos.auth.shared.security.RegistrationSecurityStore;
+import net.leaderos.auth.shared.security.AltGuardPolicy;
+import net.leaderos.auth.shared.security.AuthBanStore;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -19,6 +21,7 @@ public abstract class Database {
     protected String prefix;
     protected boolean debug;
     protected RegistrationSecurityStore registrationSecurityStore;
+    protected AuthBanStore authBanStore;
     protected BedrockLinkStore bedrockLinkStore;
 
     // Queries to be set by implementations
@@ -62,6 +65,13 @@ public abstract class Database {
             if (!registrationSecurityStore.initialize()) {
                 return false;
             }
+            AuthBanStore store = new AuthBanStore(dataSource, prefix, dialect, (message, throwable) -> {
+                plugin.getLogger().severe(message);
+                if (throwable != null && debug) {
+                    throwable.printStackTrace();
+                }
+            });
+            authBanStore = store.initialize() ? store : null;
             initializeBedrockLinks(dialect);
             return true;
         } catch (RuntimeException exception) {
@@ -109,6 +119,27 @@ public abstract class Database {
     public boolean recordAuthenticatedAccount(String uuid, String playerName, String ip) {
         return registrationSecurityStore != null
                 && registrationSecurityStore.recordAuthenticatedAccount(uuid, playerName, ip);
+    }
+
+    public AltGuardPolicy.View evaluateAltNetwork(String ip, String name, long cutoff) {
+        return registrationSecurityStore == null ? null : registrationSecurityStore.evaluateAltNetwork(ip, name, cutoff);
+    }
+
+    public AltGuardPolicy.Admission admitAuthenticated(String uuid, String name, String ip, AltGuardPolicy policy) {
+        return registrationSecurityStore == null ? AltGuardPolicy.Admission.error()
+                : registrationSecurityStore.admitAuthenticated(uuid, name, ip, policy);
+    }
+
+    public AuthBanStore.Ban findActiveBan(String name) {
+        return authBanStore == null ? null : authBanStore.findActive(name);
+    }
+
+    public boolean ban(String name, String reason, long millis) {
+        return authBanStore != null && authBanStore.ban(name, reason, millis);
+    }
+
+    public boolean unban(String name) {
+        return authBanStore != null && authBanStore.unban(name);
     }
 
     public List<String> getSecurityNetworkAccountNames(String ip, String excludedPlayerName) {

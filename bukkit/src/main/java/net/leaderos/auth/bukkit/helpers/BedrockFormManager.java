@@ -112,12 +112,11 @@ public class BedrockFormManager {
                                     ChatUtil.sendConsoleInfo(player.getName() + " has logged in successfully.");
                                     ChatUtil.sendMessage(player,
                                             plugin.getLangFile().getMessages().getLogin().getSuccess());
-                                    plugin.forceAuthenticate(player);
-                                    plugin.getBedrockTrust().rememberVerified(player);
-
-                                    plugin.getAltAccountManager().processPlayerRecord(player, ip);
-
-                                    plugin.sendAfterAuth(player);
+                                    plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                                        plugin.forceAuthenticate(player);
+                                        plugin.getBedrockTrust().rememberVerified(player);
+                                        plugin.sendAfterAuth(player);
+                                    });
                                 }
                             } else if (result.getError() == ErrorCode.USER_NOT_FOUND) {
                                 ChatUtil.sendMessage(player,
@@ -243,14 +242,12 @@ public class BedrockFormManager {
                     .reserveRegistration(ip, player.getName());
             if (!registrationDecision.isAllowed()) {
                 java.util.List<String> knownAlts = registrationDecision.getAccountNames();
-                String altsString = knownAlts.isEmpty() ? "Yok" : String.join(", ", knownAlts);
-                String maxStr = String
-                        .valueOf(plugin.getConfigFile().getSettings().getRegisterLimit().getMaxAccountsPerIp());
+                Shared.getDebugAPI().send("Registration limit accounts: " + String.join(", ", knownAlts).replaceAll("[\\p{Cntrl}]", "?"), false);
 
                 String message = ChatUtil.replacePlaceholders(
                         plugin.getLangFile().getMessages().getRegister().getRegisterLimit(),
-                        new Placeholder("{alts}", altsString),
-                        new Placeholder("{max}", maxStr),
+                        new Placeholder("{alts}", ""),
+                        new Placeholder("{max}", ""),
                         new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix()));
                 ChatUtil.sendMessage(player, message);
                 return;
@@ -275,7 +272,6 @@ public class BedrockFormManager {
                             plugin.getLogger().severe("Registration succeeded remotely but its security record "
                                     + "could not be committed for " + player.getName() + ".");
                         }
-                        plugin.getAltAccountManager().processPlayerRecord(player, ip);
                         if (!player.isOnline())
                             return;
 
@@ -289,17 +285,17 @@ public class BedrockFormManager {
                             return;
                         }
 
-                        session.setToken(result.getToken());
-                        plugin.getSessions().put(player.getName(), session);
-
-                        plugin.getAuthMeCompatBridge().callRegister(player);
-                        plugin.forceAuthenticate(player);
-                        plugin.getBedrockTrust().rememberVerified(player);
-
                         ChatUtil.sendConsoleInfo(player.getName() + " has registered successfully.");
                         ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getRegister().getSuccess());
 
-                        plugin.sendAfterAuth(player);
+                        plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                            session.setToken(result.getToken());
+                            plugin.getSessions().put(player.getName(), session);
+                            plugin.getAuthMeCompatBridge().callRegister(player);
+                            plugin.forceAuthenticate(player);
+                            plugin.getBedrockTrust().rememberVerified(player);
+                            plugin.sendAfterAuth(player);
+                        });
                     } else {
                         plugin.getAltAccountManager().cancelRegistration(
                                 registrationDecision.getReservationToken());
@@ -313,13 +309,11 @@ public class BedrockFormManager {
                     } else if (!result.isStatus() && result.getError() == ErrorCode.REGISTER_LIMIT) {
                         int expTime = plugin.getConfigFile().getSettings().getDatabase().getExpirationTime();
                         java.util.List<String> knownAlts = plugin.getDatabase().getNetworkAltsByIp(ip, expTime);
-                        String altsString = knownAlts.isEmpty() ? "Web API" : String.join(", ", knownAlts);
-                        String maxStr = String
-                                .valueOf(plugin.getConfigFile().getSettings().getRegisterLimit().getMaxAccountsPerIp());
+                        Shared.getDebugAPI().send("Registration limit accounts: " + String.join(", ", knownAlts).replaceAll("[\\p{Cntrl}]", "?"), false);
                         String message = ChatUtil.replacePlaceholders(
                                 plugin.getLangFile().getMessages().getRegister().getRegisterLimit(),
-                                new Placeholder("{alts}", altsString),
-                                new Placeholder("{max}", maxStr),
+                                new Placeholder("{alts}", ""),
+                                new Placeholder("{max}", ""),
                                 new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix()));
                         ChatUtil.sendMessage(player, message);
                     } else if (!result.isStatus() && result.getError() == ErrorCode.INVALID_USERNAME) {
@@ -410,11 +404,11 @@ public class BedrockFormManager {
                                 ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getTfa().getSuccess());
                                 ChatUtil.sendConsoleInfo(
                                         player.getName() + " has completed TFA verification successfully.");
-                                plugin.forceAuthenticate(player);
-                                plugin.getBedrockTrust().rememberVerified(player);
-                                plugin.getAltAccountManager().processPlayerRecord(player, ip);
-
-                                plugin.sendAfterAuth(player);
+                                plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                                    plugin.forceAuthenticate(player);
+                                    plugin.getBedrockTrust().rememberVerified(player);
+                                    plugin.sendAfterAuth(player);
+                                });
                             } else if (result.getError() == ErrorCode.WRONG_CODE) {
                                 ChatUtil.sendMessage(player,
                                         plugin.getLangFile().getMessages().getTfa().getInvalidCode());

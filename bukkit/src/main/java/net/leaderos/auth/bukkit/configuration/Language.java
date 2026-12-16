@@ -85,6 +85,7 @@ public class Language extends OkaeriConfig {
         private Login login = new Login();
         private Tfa tfa = new Tfa();
         private Alt alt = new Alt();
+        private AltGuard altGuard = new AltGuard();
         private BedrockForms bedrockForms = new BedrockForms();
         private Discord discord = new Discord();
 
@@ -137,7 +138,7 @@ public class Language extends OkaeriConfig {
 
             private String emailInUse = "{prefix} &cThis email is already in use!";
 
-            private String registerLimit = "{prefix} &cİzin verilen maksimum kayıt sayısına ulaştınız! &7({alts}) &8[Maks: {max}]";
+            private String registerLimit = "{prefix} &cYou cannot register more accounts right now.";
 
             private String success = "{prefix} &aYou have successfully registered!";
 
@@ -193,6 +194,18 @@ public class Language extends OkaeriConfig {
 
             private String success = "{prefix} &aTwo-factor authentication successful!";
 
+        }
+
+        @Getter
+        @Setter
+        public static class AltGuard extends OkaeriConfig {
+            private String warning = "&eUsing several accounts is monitored. Please play with your main account.";
+            private String titleTop = "&cWarning";
+            private String titleBottom = "&ePlease play with your main account.";
+            private String denied = "&cYou cannot join with this account right now.";
+            private String banScreen = "&cBanned: {reason}\nUntil: {until}";
+            private String unbanned = "&aThe ban was removed.";
+            private String notBanned = "&cNo active ban was found.";
         }
 
         @Getter

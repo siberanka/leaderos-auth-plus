@@ -130,6 +130,7 @@ public class Bukkit extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new JoinListener(this), this);
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
         getServer().getPluginManager().registerEvents(new IpConnectionLimitListener(this), this);
+        getServer().getPluginManager().registerEvents(new AltGuardListener(this), this);
         net.leaderos.auth.bukkit.dialog.DialogLoginSupport.tryRegister(this);
 
         // Try to register 1.9 player listeners
@@ -400,13 +401,18 @@ public class Bukkit extends JavaPlugin {
         if (session == null || session.isAuthenticated()) {
             return;
         }
-        forceAuthenticate(player);
         ChatUtil.sendMessage(player, getLangFile().getMessages().getLogin().getBedrockTrusted());
         ChatUtil.sendConsoleInfo(player.getName() + " logged in with the Xbox account bound to it.");
-        if (player.getAddress() != null) {
-            altAccountManager.processPlayerRecord(player, player.getAddress().getAddress().getHostAddress());
+        String ip = player.getAddress() != null ? player.getAddress().getAddress().getHostAddress() : "";
+        Runnable finishAuthentication = () -> {
+            forceAuthenticate(player);
+            sendAfterAuth(player);
+        };
+        if (ip.isEmpty()) {
+            finishAuthentication.run();
+        } else {
+            altAccountManager.admitThen(player, ip, finishAuthentication);
         }
-        sendAfterAuth(player);
     }
 
     public void forceUnauthenticate(Player player) {

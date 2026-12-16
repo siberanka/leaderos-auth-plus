@@ -55,6 +55,24 @@ public class LeaderOSCommand extends BaseCommand {
         });
     }
 
+    @Permission("leaderos.auth.unban")
+    @SubCommand("unban")
+    public void unbanCommand(CommandSender sender, String target) {
+        Bukkit plugin = Bukkit.getInstance();
+        if (target == null || !target.matches("[A-Za-z0-9_.*]{1,32}")) {
+            ChatUtil.sendMessage(sender, plugin.getLangFile().getMessages().getAltGuard().getNotBanned());
+            return;
+        }
+        plugin.getFoliaLib().getScheduler().runAsync((task) -> {
+            boolean removed = plugin.getDatabase() != null && plugin.getDatabase().unban(target);
+            String message = removed ? plugin.getLangFile().getMessages().getAltGuard().getUnbanned()
+                    : plugin.getLangFile().getMessages().getAltGuard().getNotBanned();
+            plugin.getFoliaLib().getScheduler().runNextTick((nextTask) -> {
+                ChatUtil.sendMessage(sender, message);
+            });
+        });
+    }
+
     /**
      * Set spawn command of plugin
      */

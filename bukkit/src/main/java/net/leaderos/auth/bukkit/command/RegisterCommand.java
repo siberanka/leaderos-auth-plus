@@ -110,14 +110,12 @@ public class RegisterCommand extends BaseCommand {
                     .reserveRegistration(ip, player.getName());
             if (!registrationDecision.isAllowed()) {
                 List<String> knownAlts = registrationDecision.getAccountNames();
-                String altsString = knownAlts.isEmpty() ? "Yok" : String.join(", ", knownAlts);
-                String maxStr = String
-                        .valueOf(plugin.getConfigFile().getSettings().getRegisterLimit().getMaxAccountsPerIp());
+                Shared.getDebugAPI().send("Registration limit accounts: " + String.join(", ", knownAlts).replaceAll("[\\p{Cntrl}]", "?"), false);
 
                 String message = ChatUtil.replacePlaceholders(
                         plugin.getLangFile().getMessages().getRegister().getRegisterLimit(),
-                        new Placeholder("{alts}", altsString),
-                        new Placeholder("{max}", maxStr),
+                        new Placeholder("{alts}", ""),
+                        new Placeholder("{max}", ""),
                         new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix()));
                 ChatUtil.sendMessage(player, message);
                 return;
@@ -139,7 +137,6 @@ public class RegisterCommand extends BaseCommand {
                             plugin.getLogger().severe("Registration succeeded remotely but its security record "
                                     + "could not be committed for " + player.getName() + ".");
                         }
-                        plugin.getAltAccountManager().processPlayerRecord(player, ip);
 
                         // Kick the player if email verification is required
                         if (result.isEmailVerificationRequired()
@@ -152,17 +149,17 @@ public class RegisterCommand extends BaseCommand {
                             return;
                         }
 
-                        session.setToken(result.getToken());
-                        plugin.getSessions().put(player.getName(), session);
-
-                        plugin.getAuthMeCompatBridge().callRegister(player);
-                        plugin.forceAuthenticate(player);
-                        plugin.getBedrockTrust().rememberVerified(player);
-
                         ChatUtil.sendConsoleInfo(player.getName() + " has registered successfully.");
                         ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getRegister().getSuccess());
 
-                        plugin.sendAfterAuth(player);
+                        plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                            session.setToken(result.getToken());
+                            plugin.getSessions().put(player.getName(), session);
+                            plugin.getAuthMeCompatBridge().callRegister(player);
+                            plugin.forceAuthenticate(player);
+                            plugin.getBedrockTrust().rememberVerified(player);
+                            plugin.sendAfterAuth(player);
+                        });
                     } else {
                         plugin.getAltAccountManager().cancelRegistration(
                                 registrationDecision.getReservationToken());
@@ -174,13 +171,11 @@ public class RegisterCommand extends BaseCommand {
                     } else if (!result.isStatus() && result.getError() == ErrorCode.REGISTER_LIMIT) {
                         int expTime = plugin.getConfigFile().getSettings().getDatabase().getExpirationTime();
                         List<String> knownAlts = plugin.getDatabase().getNetworkAltsByIp(ip, expTime);
-                        String altsString = knownAlts.isEmpty() ? "Web API" : String.join(", ", knownAlts);
-                        String maxStr = String
-                                .valueOf(plugin.getConfigFile().getSettings().getRegisterLimit().getMaxAccountsPerIp());
+                        Shared.getDebugAPI().send("Registration limit accounts: " + String.join(", ", knownAlts).replaceAll("[\\p{Cntrl}]", "?"), false);
                         String message = ChatUtil.replacePlaceholders(
                                 plugin.getLangFile().getMessages().getRegister().getRegisterLimit(),
-                                new Placeholder("{alts}", altsString),
-                                new Placeholder("{max}", maxStr),
+                                new Placeholder("{alts}", ""),
+                                new Placeholder("{max}", ""),
                                 new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix()));
                         ChatUtil.sendMessage(player, message);
                     } else if (!result.isStatus() && result.getError() == ErrorCode.INVALID_USERNAME) {

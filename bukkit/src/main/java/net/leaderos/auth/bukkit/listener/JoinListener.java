@@ -72,18 +72,19 @@ public class JoinListener implements Listener {
                 ChatUtil.sendMessage(player, xboxTrusted
                         ? plugin.getLangFile().getMessages().getLogin().getBedrockTrusted()
                         : plugin.getLangFile().getMessages().getLogin().getSuccess());
-                plugin.getAuthMeCompatBridge().callLogin(player);
-
                 String ip = player.getAddress() != null ? player.getAddress().getAddress().getHostAddress() : "";
-                if (!ip.isEmpty()) {
-                    plugin.getAltAccountManager().processPlayerRecord(player, ip);
+                Runnable finishAuthentication = () -> {
+                    plugin.getAuthMeCompatBridge().callLogin(player);
+                    plugin.getFoliaLib().getScheduler().runLater(() -> {
+                        plugin.sendStatus(player);
+                    }, 5);
+                    plugin.sendAfterAuth(player);
+                };
+                if (ip.isEmpty()) {
+                    finishAuthentication.run();
+                } else {
+                    plugin.getAltAccountManager().admitThen(player, ip, finishAuthentication);
                 }
-
-                plugin.getFoliaLib().getScheduler().runLater(() -> {
-                    plugin.sendStatus(player);
-                }, 5);
-
-                plugin.sendAfterAuth(player);
                 return;
             }
 

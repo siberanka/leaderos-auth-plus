@@ -96,12 +96,11 @@ public class LoginCommand extends BaseCommand {
                         } else {
                             ChatUtil.sendConsoleInfo(player.getName() + " has logged in successfully.");
                             ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getLogin().getSuccess());
-                            plugin.forceAuthenticate(player);
-                            plugin.getBedrockTrust().rememberVerified(player);
-
-                            plugin.getAltAccountManager().processPlayerRecord(player, ip);
-
-                            plugin.sendAfterAuth(player);
+                            plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                                plugin.forceAuthenticate(player);
+                                plugin.getBedrockTrust().rememberVerified(player);
+                                plugin.sendAfterAuth(player);
+                            });
                         }
                     } else if (result.getError() == ErrorCode.USER_NOT_FOUND) {
                         ChatUtil.sendMessage(player,

@@ -86,6 +86,7 @@ public class en extends Language {
         private Tfa tfa = new Tfa();
         private BedrockForms bedrockForms = new BedrockForms();
         private Alt alt = new Alt();
+        private AltGuard altGuard = new AltGuard();
 
         /**
          * Command object
@@ -96,6 +97,18 @@ public class en extends Language {
          * Discord webhook messages
          */
         private Discord discord = new Discord();
+
+        @Getter
+        @Setter
+        public static class AltGuard extends Language.Messages.AltGuard {
+            private String warning = "&eUsing several accounts is monitored. Please play with your main account.";
+            private String titleTop = "&cWarning";
+            private String titleBottom = "&ePlease play with your main account.";
+            private String denied = "&cYou cannot join with this account right now.";
+            private String banScreen = "&cBanned: {reason}\nUntil: {until}";
+            private String unbanned = "&aThe ban was removed.";
+            private String notBanned = "&cNo active ban was found.";
+        }
 
         @Getter
         @Setter
@@ -203,7 +216,7 @@ public class en extends Language {
 
             private String emailInUse = "{prefix} &cThis email is already in use!";
 
-            private String registerLimit = "{prefix} &cYou have reached the maximum number of registrations allowed!";
+            private String registerLimit = "{prefix} &cYou cannot register more accounts right now.";
 
             private String success = "{prefix} &aYou have successfully registered!";
 

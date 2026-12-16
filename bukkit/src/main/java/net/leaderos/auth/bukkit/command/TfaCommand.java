@@ -66,11 +66,11 @@ public class TfaCommand extends BaseCommand {
                         ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getTfa().getSuccess());
                         ChatUtil.sendConsoleInfo(player.getName() + " has completed TFA verification successfully.");
 
-                        plugin.forceAuthenticate(player);
-                        plugin.getBedrockTrust().rememberVerified(player);
-                        plugin.getAltAccountManager().processPlayerRecord(player, ip);
-
-                        plugin.sendAfterAuth(player);
+                        plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                            plugin.forceAuthenticate(player);
+                            plugin.getBedrockTrust().rememberVerified(player);
+                            plugin.sendAfterAuth(player);
+                        });
                     } else if (result.getError() == ErrorCode.WRONG_CODE) {
                         ChatUtil.sendMessage(player, plugin.getLangFile().getMessages().getTfa().getInvalidCode());
                     } else if (result.getError() == ErrorCode.SESSION_NOT_FOUND) {

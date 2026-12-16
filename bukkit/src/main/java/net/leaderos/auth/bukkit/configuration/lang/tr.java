@@ -85,6 +85,7 @@ public class tr extends Language {
         private Tfa tfa = new Tfa();
         private BedrockForms bedrockForms = new BedrockForms();
         private Alt alt = new Alt();
+        private AltGuard altGuard = new AltGuard();
 
         /**
          * Command object
@@ -95,6 +96,18 @@ public class tr extends Language {
          * Discord webhook messages
          */
         private Discord discord = new Discord();
+
+        @Getter
+        @Setter
+        public static class AltGuard extends Language.Messages.AltGuard {
+            private String warning = "&eBirden fazla hesap kullanımı izlenmektedir. Lütfen ana hesabınızla oynayın.";
+            private String titleTop = "&cUyarı";
+            private String titleBottom = "&eLütfen ana hesabınızla oynayın.";
+            private String denied = "&cBu hesapla şu anda sunucuya giremezsiniz.";
+            private String banScreen = "&cYasaklandınız: {reason}\nBitiş: {until}";
+            private String unbanned = "&aYasak kaldırıldı.";
+            private String notBanned = "&cAktif bir yasak bulunamadı.";
+        }
 
         @Getter
         @Setter
@@ -213,7 +226,7 @@ public class tr extends Language {
 
             private String emailInUse = "{prefix} &cBu email adresi başkası tarafından kullanılıyor!";
 
-            private String registerLimit = "{prefix} &cİzin verilen maksimum kayıt sayısına ulaştınız!";
+            private String registerLimit = "{prefix} &cŞu anda yeni hesap kaydı yapamazsınız.";
 
             private String success = "{prefix} &aBaşarıyla kayıt oldunuz!";
 

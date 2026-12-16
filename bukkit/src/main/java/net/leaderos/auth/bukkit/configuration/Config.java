@@ -10,8 +10,12 @@ import lombok.Getter;
 import lombok.Setter;
 import net.leaderos.auth.shared.enums.DebugMode;
 import net.leaderos.auth.shared.enums.RegisterSecondArg;
+import net.leaderos.auth.shared.security.AltGuardPolicy;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Main config file
@@ -376,6 +380,50 @@ public class Config extends OkaeriConfig {
 
                 @Comment("Alt Account Tracking settings")
                 private AltTracker altTracker = new AltTracker();
+
+                @Comment("Settings for authenticated account admission")
+                private AltGuard altGuard = new AltGuard();
+
+                @Getter
+                @Setter
+                public static class AltGuard extends OkaeriConfig {
+                        @Comment("Enable account admission checks")
+                        private boolean enabled = false;
+                        @Comment("Number of days of network history to consider")
+                        private int windowDays = 30;
+                        @Comment("Action for each account rank")
+                        private Map<String, String> actions = defaultActions();
+                        @Comment("Account names exempt from admission checks")
+                        private List<String> exemptAccounts = new ArrayList<>();
+                        @Comment("Punishment provider settings")
+                        private Ban ban = new Ban();
+
+                        private static Map<String, String> defaultActions() {
+                                Map<String, String> defaults = new LinkedHashMap<>();
+                                defaults.put("2", "WARN");
+                                defaults.put("3", "TITLE");
+                                defaults.put("4", "DENY");
+                                return defaults;
+                        }
+
+                        public AltGuardPolicy toPolicy() {
+                                return new AltGuardPolicy(enabled, windowDays,
+                                                AltGuardPolicy.parseActions(actions), exemptAccounts);
+                        }
+
+                        @Getter
+                        @Setter
+                        public static class Ban extends OkaeriConfig {
+                                @Comment("Provider: AUTO, AUTH, LITEBANS, ADVANCEDBAN or COMMAND")
+                                private String provider = "AUTO";
+                                @Comment("Duration: permanent or a number followed by m, h or d")
+                                private String duration = "permanent";
+                                @Comment("Reason shown on the ban screen")
+                                private String reason = "Multiple accounts";
+                                @Comment("Console command template for the COMMAND provider")
+                                private String command = "ban {player} {reason}";
+                        }
+                }
 
                 @Getter
                 @Setter
