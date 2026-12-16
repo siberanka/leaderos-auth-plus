@@ -21,10 +21,18 @@ public class ValidSessionHandler implements LimboSessionHandler {
 
     @Override
     public void onSpawn(Limbo server, LimboPlayer limboPlayer) {
-        // Mark the connection authenticated before leaving the limbo: the first server connection
-        // follows immediately and would otherwise be refused.
-        plugin.setAuthenticated(player, true);
-        limboPlayer.disconnect();
+        String ip = player.getRemoteAddress().getAddress().getHostAddress();
+        if (plugin.getAltAccountManager() != null) {
+            plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                limboPlayer.getScheduledExecutor().execute(() -> {
+                    plugin.setAuthenticated(player, true);
+                    limboPlayer.disconnect();
+                });
+            });
+        } else {
+            plugin.setAuthenticated(player, true);
+            limboPlayer.disconnect();
+        }
     }
 
 }

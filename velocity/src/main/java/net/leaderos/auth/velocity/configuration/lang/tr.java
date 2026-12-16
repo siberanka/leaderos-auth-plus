@@ -81,6 +81,7 @@ public class tr extends Language {
                 private Login login = new Login();
                 private Tfa tfa = new Tfa();
                 private Alt alt = new Alt();
+                private AltGuard altGuard = new AltGuard();
                 private Discord discord = new Discord();
                 private BedrockForms bedrockForms = new BedrockForms();
 
@@ -173,6 +174,18 @@ public class tr extends Language {
 
                         private String success = "{prefix} &aİki faktörlü kimlik doğrulama başarılı!";
 
+                }
+
+                @Getter
+                @Setter
+                public static class AltGuard extends Language.Messages.AltGuard {
+                        private String warning = "&eBirden fazla hesap kullanımı izlenmektedir. Lütfen ana hesabınızla oynayın.";
+                        private String titleTop = "&cUyarı";
+                        private String titleBottom = "&eLütfen ana hesabınızla oynayın.";
+                        private String denied = "&cBu hesapla şu anda sunucuya giremezsiniz.";
+                        private String banScreen = "&cYasaklandınız: {reason}\nBitiş: {until}";
+                        private String unbanned = "&aYasak kaldırıldı.";
+                        private String notBanned = "&cAktif bir yasak bulunamadı.";
                 }
 
                 @Getter

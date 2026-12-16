@@ -3,8 +3,15 @@ package net.leaderos.auth.velocity.helpers;
 import com.velocitypowered.api.proxy.Player;
 import net.leaderos.auth.velocity.Velocity;
 import net.leaderos.auth.velocity.configuration.Language;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
+import net.leaderos.auth.shared.security.AltGuardPolicy;
+import net.leaderos.auth.shared.security.AuthBanStore;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.leaderos.auth.shared.security.RegistrationDecision;
 import net.leaderos.auth.velocity.configuration.Config;
@@ -47,7 +54,13 @@ public class AltAccountManager {
             if (!notificationsEnabled) {
                 return;
             }
+            notifyAlts(player, ip);
+        }).schedule();
+    }
 
+    private void notifyAlts(Player player, String ip) {
+            String uuid = player.getUniqueId().toString();
+            String name = player.getUsername();
             plugin.getDatabase().addOrUpdatePlayer(uuid, name);
             plugin.getDatabase().addOrUpdateIp(ip, uuid);
 
@@ -83,7 +96,96 @@ public class AltAccountManager {
                     }
                 }
             }
+    }
+
+    public void admitThen(Player player, String ip, Runnable onAllowed) {
+        Config.Settings.AltGuard config = plugin.getConfigFile().getSettings().getAltGuard();
+        if (!config.isEnabled()) {
+            processPlayerRecord(player, ip);
+            onAllowed.run();
+            return;
+        }
+        boolean exempt = player.hasPermission("leaderos.auth.alt.exempt");
+        boolean notificationsEnabled = plugin.getConfigFile().getSettings().getAltTracker().isEnabled() && !exempt;
+        String uuid = player.getUniqueId().toString();
+        String name = player.getUsername();
+        AltGuardPolicy policy = config.toPolicy();
+        plugin.getServer().getScheduler().buildTask(plugin, () -> {
+            AltGuardPolicy.Admission admission;
+            if (plugin.getDatabase() == null) {
+                admission = AltGuardPolicy.Admission.error();
+            } else if (exempt) {
+                admission = plugin.getDatabase().recordAuthenticatedAccount(uuid, name, ip)
+                        ? AltGuardPolicy.Admission.decided(AltGuardPolicy.Action.NONE, null, true)
+                        : AltGuardPolicy.Admission.error();
+            } else {
+                admission = plugin.getDatabase().admitAuthenticated(uuid, name, ip, policy);
+            }
+            if (admission.isError()) {
+                plugin.getLogger().warn("Alt guard: admission could not be evaluated.");
+                onAllowed.run();
+                return;
+            }
+            if (admission.getView() != null && admission.getView().isTruncated()) {
+                plugin.getLogger().warn("Alt guard: network evaluation reached its row limit.");
+            }
+            AltGuardPolicy.Action action = admission.getAction();
+            if (action == AltGuardPolicy.Action.DENY || action == AltGuardPolicy.Action.KICK) {
+                player.disconnect(ChatUtil.color(plugin.getLangFile().getMessages().getAltGuard().getDenied()));
+                return;
+            }
+            if (action == AltGuardPolicy.Action.BAN) {
+                new AltPunisher(plugin).punish(player);
+                return;
+            }
+            if (notificationsEnabled) {
+                notifyAlts(player, ip);
+            }
+            Language.Messages.AltGuard messages = plugin.getLangFile().getMessages().getAltGuard();
+            if (action == AltGuardPolicy.Action.TITLE) {
+                player.showTitle(Title.title(ChatUtil.color(messages.getTitleTop()), ChatUtil.color(messages.getTitleBottom()),
+                        Title.Times.times(Duration.ZERO, Duration.ofSeconds(5), Duration.ZERO)));
+            }
+            if (action == AltGuardPolicy.Action.WARN || action == AltGuardPolicy.Action.TITLE) {
+                player.sendMessage(ChatUtil.color(messages.getWarning()));
+            }
+            onAllowed.run();
         }).schedule();
+    }
+
+    public boolean checkPreLogin(String name, String ip, Consumer<Component> deny) {
+        if (plugin.getDatabase() == null) {
+            return true;
+        }
+        AuthBanStore.Ban ban = plugin.getDatabase().findActiveBan(name);
+        if (ban != null) {
+            deny.accept(banScreen(ban.getReason(), ban.getExpiresAt()));
+            return false;
+        }
+        AltGuardPolicy policy = plugin.getConfigFile().getSettings().getAltGuard().toPolicy();
+        if (!policy.isEnabled() || policy.isExempt(name)) {
+            return true;
+        }
+        AltGuardPolicy.View view = plugin.getDatabase().evaluateAltNetwork(ip, name,
+                policy.cutoffMillis(System.currentTimeMillis()));
+        if (view == null) {
+            plugin.getLogger().warn("Alt guard: pre-login evaluation failed.");
+            return true;
+        }
+        if (view.isTruncated()) {
+            plugin.getLogger().warn("Alt guard: network evaluation reached its row limit.");
+        }
+        if (policy.actionFor(view.getRank()) == AltGuardPolicy.Action.DENY) {
+            deny.accept(ChatUtil.color(plugin.getLangFile().getMessages().getAltGuard().getDenied()));
+            return false;
+        }
+        return true;
+    }
+
+    Component banScreen(String reason, long expiresAt) {
+        String until = expiresAt == 0 ? "permanent" : Instant.ofEpochMilli(expiresAt).toString();
+        String screen = plugin.getLangFile().getMessages().getAltGuard().getBanScreen();
+        return ChatUtil.color(screen.replace("{reason}", reason).replace("{until}", until));
     }
 
     public RegistrationDecision reserveRegistration(String ip, String playerName) {

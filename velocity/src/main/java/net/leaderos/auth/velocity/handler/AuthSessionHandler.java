@@ -343,12 +343,11 @@ public class AuthSessionHandler implements LimboSessionHandler {
                     ChatUtil.sendMessage(proxyPlayer, plugin.getLangFile().getMessages().getLogin().getSuccess());
                     ChatUtil.sendConsoleInfo(proxyPlayer.getUsername() + " has logged in successfully.");
 
-                    // Alt account tracking
                     if (plugin.getAltAccountManager() != null) {
-                        plugin.getAltAccountManager().processPlayerRecord(proxyPlayer, ip);
+                        plugin.getAltAccountManager().admitThen(proxyPlayer, ip, () -> completeAuthentication(true));
+                    } else {
+                        completeAuthentication(true);
                     }
-
-                    completeAuthentication(true);
                 }
             } else if (result.getError() == ErrorCode.USER_NOT_FOUND) {
                 ChatUtil.sendMessage(proxyPlayer,
@@ -471,8 +470,6 @@ public class AuthSessionHandler implements LimboSessionHandler {
                     plugin.getLogger().error("Registration succeeded remotely but its security record "
                             + "could not be committed for " + proxyPlayer.getUsername() + ".");
                 }
-                plugin.getAltAccountManager().processPlayerRecord(proxyPlayer, ip);
-
                 // Kick the player if email verification is required
                 if (result.isEmailVerificationRequired()
                         && plugin.getConfigFile().getSettings().getEmailVerification().isKickAfterRegister()) {
@@ -489,7 +486,11 @@ public class AuthSessionHandler implements LimboSessionHandler {
                 ChatUtil.sendMessage(proxyPlayer, plugin.getLangFile().getMessages().getRegister().getSuccess());
                 ChatUtil.sendConsoleInfo(proxyPlayer.getUsername() + " has registered successfully.");
 
-                completeAuthentication(true);
+                if (plugin.getAltAccountManager() != null) {
+                    plugin.getAltAccountManager().admitThen(proxyPlayer, ip, () -> completeAuthentication(true));
+                } else {
+                    completeAuthentication(true);
+                }
             } else {
                 plugin.getAltAccountManager().cancelRegistration(
                         registrationDecision.getReservationToken());
@@ -560,12 +561,11 @@ public class AuthSessionHandler implements LimboSessionHandler {
                 ChatUtil.sendConsoleInfo(
                         proxyPlayer.getUsername() + " has completed TFA verification successfully.");
 
-                // Alt account tracking
                 if (plugin.getAltAccountManager() != null) {
-                    plugin.getAltAccountManager().processPlayerRecord(proxyPlayer, ip);
+                    plugin.getAltAccountManager().admitThen(proxyPlayer, ip, () -> completeAuthentication(true));
+                } else {
+                    completeAuthentication(true);
                 }
-
-                completeAuthentication(true);
             } else if (result.getError() == ErrorCode.WRONG_CODE) {
                 ChatUtil.sendMessage(proxyPlayer, plugin.getLangFile().getMessages().getTfa().getInvalidCode());
                 showFormLater(FORM_RETRY_MILLIS);

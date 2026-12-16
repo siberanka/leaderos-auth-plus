@@ -83,6 +83,7 @@ public class en extends Language {
                 private Login login = new Login();
                 private Tfa tfa = new Tfa();
                 private Alt alt = new Alt();
+                private AltGuard altGuard = new AltGuard();
                 private Discord discord = new Discord();
                 private BedrockForms bedrockForms = new BedrockForms();
 
@@ -175,6 +176,18 @@ public class en extends Language {
 
                         private String success = "{prefix} &aTwo-factor authentication successful!";
 
+                }
+
+                @Getter
+                @Setter
+                public static class AltGuard extends Language.Messages.AltGuard {
+                        private String warning = "&eUsing several accounts is monitored. Please play with your main account.";
+                        private String titleTop = "&cWarning";
+                        private String titleBottom = "&ePlease play with your main account.";
+                        private String denied = "&cYou cannot join with this account right now.";
+                        private String banScreen = "&cBanned: {reason}\nUntil: {until}";
+                        private String unbanned = "&aThe ban was removed.";
+                        private String notBanned = "&cNo active ban was found.";
                 }
 
                 @Getter

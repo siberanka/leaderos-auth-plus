@@ -32,6 +32,7 @@ import net.leaderos.auth.velocity.configuration.Language;
 import net.leaderos.auth.velocity.helpers.ChatUtil;
 import net.leaderos.auth.velocity.helpers.DebugVelocity;
 import net.leaderos.auth.velocity.listener.ConnectionListener;
+import net.leaderos.auth.velocity.listener.AltGuardListener;
 import net.leaderos.auth.shared.Shared;
 import net.leaderos.auth.shared.helpers.UrlUtil;
 import net.leaderos.auth.velocity.listener.IpConnectionLimitListener;
@@ -176,6 +177,7 @@ public class Velocity {
         createServer();
 
         this.server.getEventManager().register(this, new ConnectionListener(this));
+        this.server.getEventManager().register(this, new AltGuardListener(this));
         this.server.getEventManager().register(this, new IpConnectionLimitListener(this));
 
         // Signed messages from LeaderOS Auth on backend servers, if any backend runs it
