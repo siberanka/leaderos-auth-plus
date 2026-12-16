@@ -188,6 +188,7 @@ public class tr extends Language {
             private String confirmLabel = "Şifre tekrarı";
             private String emailLabel = "E-posta";
             private String title = "Giriş yap";
+            private String registerTitle = "Kayıt ol";
             private String body = "Yazdığınız metin ekranda görünür.";
             private String passwordLabel = "Şifre";
             private String tfaLabel = "İki aşamalı doğrulama kodu";

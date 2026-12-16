@@ -343,7 +343,8 @@ public final class PaperDialogLoginListener implements Listener {
             for (Input input : inputs) {
                 dialogInputs.add(DialogInput.text(input.key, 200, component(input.label), true, "", input.maxLength, null));
             }
-            DialogBase base = DialogBase.create(component(messages.getTitle()), null, true, false,
+            boolean registering = inputs.stream().anyMatch(input -> "confirm".equals(input.key));
+            DialogBase base = DialogBase.create(component(registering ? messages.getRegisterTitle() : messages.getTitle()), null, true, false,
                     DialogBase.DialogAfterAction.CLOSE, Collections.singletonList(DialogBody.plainMessage(component(notice))),
                     dialogInputs);
             Dialog dialog = Dialog.create(factory -> factory.empty().base(base).type(DialogType.confirmation(yes, no)));

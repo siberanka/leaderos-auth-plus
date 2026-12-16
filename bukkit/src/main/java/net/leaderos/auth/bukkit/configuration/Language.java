@@ -98,6 +98,7 @@ public class Language extends OkaeriConfig {
         @Setter
         public static class Dialog extends OkaeriConfig {
             private String title = "Log in";
+            private String registerTitle = "Register";
             private String body = "Your text is visible on screen.";
             private String passwordLabel = "Password";
             private String confirmLabel = "Confirm password";
