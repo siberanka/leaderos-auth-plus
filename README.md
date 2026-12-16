@@ -28,7 +28,7 @@
 - **E-posta Doğrulama** — İsteğe bağlı e-posta doğrulama, kayıt sonrası atma desteği
 - **Yanlış Şifrede Atma** — Yapılandırılabilir yanlış şifre koruması
 - **Kimlik Doğrulama Süresi** — Belirli süre içinde giriş yapmayan oyuncular atılır
-- **Giriş Penceresi** — Varsayılan kapalıdır; Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş ve gerektiğinde 2FA sunar. Kayıt sohbet akışında kalır. Minecraft sınırlaması nedeniyle yazılan metin ekranda gizlenmez. Bedrock formları, Velocity limbo ve Spigot sohbet akışı korunur
+- **Giriş Penceresi** — Varsayılan kapalıdır; Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş, gerektiğinde 2FA ve (`register: true` iken) kayıt sunar. Minecraft sınırlaması nedeniyle yazılan metin ekranda gizlenmez. Bedrock formları, Velocity limbo ve Spigot sohbet akışı korunur
 
 #### 🔁 Yeniden Bağlanma ve Proxy Akışı (BungeeCord / Velocity)
 - **Proxy Tarafında Oturum Kontrolü (BungeeCord)** — Oyuncu proxy'ye girerken panelden oturumu (ad + IP + sabit user-agent) sorulur; geçerli oturumu olan oyuncu auth sunucusuna hiç uğramadan istediği sunucuya gider. Karar yine panelindir; hata veya zaman aşımında eski akış (auth sunucusu) uygulanır
@@ -144,7 +144,7 @@
 - **Email Verification** — Optional email verification with kick-after-register support
 - **Kick on Wrong Password** — Configurable wrong password kick protection
 - **Auth Timeout** — Players are kicked if they fail to authenticate within a configurable time limit
-- **Login Dialog** — Off by default; Paper/Folia 1.21.7+ offers login and 2FA when needed in the pre-join configuration phase. Registration remains in the chat flow. Text is visible on screen due to a Minecraft limitation. Bedrock forms, Velocity limbo and Spigot chat flows remain available
+- **Login Dialog** — Off by default; Paper/Folia 1.21.7+ offers login, 2FA when needed and (with `register: true`) registration in the pre-join configuration phase. Text is visible on screen due to a Minecraft limitation. Bedrock forms, Velocity limbo and Spigot chat flows remain available
 
 #### 🔁 Reconnects and Proxy Flow (BungeeCord / Velocity)
 - **Proxy-side Session Check (BungeeCord)** — While a player logs in to the proxy, the panel is asked for its session (name + IP + fixed user agent); a player with a valid session goes straight to the server it asked for without visiting the auth server. The panel still decides; errors or timeouts fall back to the auth server
@@ -349,7 +349,7 @@ settings:
     timeout-seconds: 60  # süre / timeout
     max-attempts: 3  # deneme sayısı / attempts
     on-cancel: FALLBACK  # FALLBACK veya/or KICK
-    register: true  # tanımlı, henüz kullanılmıyor / defined, not yet used
+    register: true  # pencerede kayıt / register in the dialog
 
   # Veritabanı bağlantı ayarları / Database Connection settings (SQLITE or MYSQL)
   database:

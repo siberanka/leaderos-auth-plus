@@ -228,7 +228,7 @@ Eylemler `NONE`, `WARN`, `TITLE`, `DENY`, `KICK` veya `BAN` olabilir; her sıra 
 
 #### Giriş penceresi (dialog)
 
-Varsayılan olarak kapalıdır; açmak için `dialog-login.enabled: true` kullanın. Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş ve gerektiğinde 2FA için çalışır; kayıt sohbet akışında kalır. Minecraft sınırlaması nedeniyle şifre dahil yazılan metin ekranda gizlenmez; etkinleştirmeden önce oyuncularınızı bilgilendirin. Bedrock oyuncuları formları kullanmaya devam eder; Velocity limbo ve Spigot sohbet akışını kullanır.
+Varsayılan olarak kapalıdır; açmak için `dialog-login.enabled: true` kullanın. Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş, gerektiğinde 2FA ve kayıt için çalışır (kayıt için `register: true`). Minecraft sınırlaması nedeniyle şifre dahil yazılan metin ekranda gizlenmez; etkinleştirmeden önce oyuncularınızı bilgilendirin. Bedrock oyuncuları formları kullanmaya devam eder; Velocity limbo ve Spigot sohbet akışını kullanır.
 
 | Anahtar | Varsayılan | Açıklama |
 |---|---|---|
@@ -236,7 +236,7 @@ Varsayılan olarak kapalıdır; açmak için `dialog-login.enabled: true` kullan
 | `dialog-login.timeout-seconds` | `60` | Süre, saniye (15–120) |
 | `dialog-login.max-attempts` | `3` | En fazla deneme (1–10) |
 | `dialog-login.on-cancel` | `FALLBACK` | İptalde sohbet akışına dön; `KICK` bağlantıyı keser |
-| `dialog-login.register` | `true` | Tanımlıdır, ancak mevcut sürümde kullanılmaz |
+| `dialog-login.register` | `true` | Kayıtlı olmayan oyunculara pencerede kayıt (şifre + tekrar ya da e-posta, `register-second-arg` ayarına göre) |
 
 #### Veritabanı
 
