@@ -83,7 +83,15 @@ public class JoinListener implements Listener {
                 if (ip.isEmpty()) {
                     finishAuthentication.run();
                 } else {
-                    plugin.getAltAccountManager().admitThen(player, ip, finishAuthentication);
+                    if (plugin.getConfigFile().getSettings().getAltGuard().isEnabled()) {
+                        session.setState(SessionState.LOGIN_REQUIRED);
+                        plugin.getAltAccountManager().admitThen(player, ip, () -> {
+                            plugin.forceAuthenticate(player);
+                            finishAuthentication.run();
+                        });
+                    } else {
+                        plugin.getAltAccountManager().admitThen(player, ip, finishAuthentication);
+                    }
                 }
                 return;
             }

@@ -120,6 +120,7 @@ public class AltAccountManager {
             });
             return;
         }
+        plugin.getFoliaLib().getScheduler().runAtEntity(player, ownerTask -> {
         boolean exempt = player.hasPermission("leaderos.auth.alt.exempt");
         boolean notificationsEnabled = plugin.getConfigFile().getSettings().getAltTracker().isEnabled() && !exempt;
         String uuid = player.getUniqueId().toString();
@@ -172,6 +173,7 @@ public class AltAccountManager {
                 }
                 onAllowed.run();
             });
+        });
         });
     }
 
@@ -253,6 +255,12 @@ public class AltAccountManager {
     }
 
     public boolean completeRegistration(String token, Player player, String ip) {
+        if (plugin.getConfigFile().getSettings().getAltGuard().isEnabled()) {
+            if (token != null) {
+                cancelRegistration(token);
+            }
+            return true;
+        }
         if (token == null && !plugin.getConfigFile().getSettings().getAltTracker().isEnabled()) {
             return true;
         }

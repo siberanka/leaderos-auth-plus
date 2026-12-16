@@ -60,7 +60,12 @@ public class AuthMePluginMessageListener implements PluginMessageListener {
         }
 
         Shared.getDebugAPI().send("Logging " + target.getName() + " in through an AuthMe proxy message.", false);
-        plugin.forceAuthenticate(target);
+        String ip = target.getAddress() != null ? target.getAddress().getHostString() : "";
+        if (ip.isEmpty()) {
+            plugin.forceAuthenticate(target);
+        } else {
+            plugin.getAltAccountManager().admitThen(target, ip, () -> plugin.forceAuthenticate(target));
+        }
     }
 
     private void warnOnce(String message) {

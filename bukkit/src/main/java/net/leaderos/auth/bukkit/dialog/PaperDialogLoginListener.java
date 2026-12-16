@@ -63,6 +63,10 @@ public final class PaperDialogLoginListener implements Listener {
     public void onConfigure(AsyncPlayerConnectionConfigureEvent event) {
         PlayerConfigurationConnection connection = event.getConnection();
         UUID uuid = connection.getProfile().getId();
+        if (DialogLoginSupport.GUARD.isAuthenticatedByOther(uuid, connection, System.currentTimeMillis())) {
+            connection.disconnect(component(plugin.getLangFile().getMessages().getDialog().getAlreadyConnecting()));
+            return;
+        }
         String name = connection.getProfile().getName();
         if (uuid == null || name == null || !name.matches("[A-Za-z0-9_]{1,16}")
                 || !plugin.getConfigFile().getSettings().getDialogLogin().isEnabled()) {
@@ -232,7 +236,10 @@ public final class PaperDialogLoginListener implements Listener {
     public void onClose(PlayerConnectionCloseEvent event) {
         for (Map.Entry<String, Pending> entry : pending.entrySet()) {
             Pending item = entry.getValue();
-            if (item.uuid.equals(event.getPlayerUniqueId()) && pending.remove(entry.getKey(), item)) {
+            // Only the dialog's own connection may end it: a refused second connection with the same
+            // name (same UUID) must not be able to cancel or clear another connection's dialog.
+            if (item.uuid.equals(event.getPlayerUniqueId()) && !item.connection.isConnected()
+                    && pending.remove(entry.getKey(), item)) {
                 item.future.completeExceptionally(new IllegalStateException());
             }
         }
@@ -248,7 +255,7 @@ public final class PaperDialogLoginListener implements Listener {
         }
         session.setToken(token);
         session.setState(SessionState.AUTHENTICATED);
-        DialogLoginSupport.GUARD.markAuthenticated(uuid, System.currentTimeMillis());
+        DialogLoginSupport.GUARD.markAuthenticated(uuid, connection, System.currentTimeMillis());
         ChatUtil.sendConsoleInfo(name + " logged in with the pre-join dialog.");
     }
 

@@ -11,7 +11,7 @@ public class DialogGuard {
     private static final long AUTH_TTL = 30000L;
     private final SecureRandom random = new SecureRandom();
     private final Map<UUID, Claim> claims = new LinkedHashMap<>();
-    private final Map<UUID, Long> authenticated = new LinkedHashMap<>();
+    private final Map<UUID, Claim> authenticated = new LinkedHashMap<>();
     private final Map<UUID, Nonce> nonces = new LinkedHashMap<>();
 
     private static final class Claim {
@@ -40,7 +40,7 @@ public class DialogGuard {
 
     private void purge(long now) {
         claims.entrySet().removeIf(entry -> entry.getValue().expires <= now);
-        authenticated.entrySet().removeIf(entry -> entry.getValue() <= now);
+        authenticated.entrySet().removeIf(entry -> entry.getValue().expires <= now);
         nonces.entrySet().removeIf(entry -> entry.getValue().expires <= now);
     }
 
@@ -102,12 +102,18 @@ public class DialogGuard {
         return false;
     }
 
-    public synchronized void markAuthenticated(UUID uuid, long nowMillis) {
+    public synchronized void markAuthenticated(UUID uuid, Object connection, long nowMillis) {
         purge(nowMillis);
         if (uuid == null) return;
         authenticated.remove(uuid);
-        authenticated.put(uuid, expiry(nowMillis, AUTH_TTL));
+        authenticated.put(uuid, new Claim(connection, expiry(nowMillis, AUTH_TTL)));
         bound(authenticated);
+    }
+
+    public synchronized boolean isAuthenticatedByOther(UUID uuid, Object connection, long nowMillis) {
+        purge(nowMillis);
+        Claim owner = authenticated.get(uuid);
+        return owner != null && owner.connection != connection;
     }
 
     public synchronized boolean consumeAuthenticated(UUID uuid, long nowMillis) {

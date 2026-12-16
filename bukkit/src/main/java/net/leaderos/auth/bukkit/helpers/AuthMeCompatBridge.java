@@ -53,7 +53,12 @@ public class AuthMeCompatBridge {
                 if (player == null) {
                     return;
                 }
-                plugin.forceAuthenticate(player);
+                String ip = player.getAddress() != null ? player.getAddress().getHostString() : "";
+                if (ip.isEmpty()) {
+                    plugin.forceAuthenticate(player);
+                } else {
+                    plugin.getAltAccountManager().admitThen(player, ip, () -> plugin.forceAuthenticate(player));
+                }
             }
 
             @Override
