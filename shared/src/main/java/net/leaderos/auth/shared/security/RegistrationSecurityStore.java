@@ -16,9 +16,12 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 
 /**
  * Durable and transactionally serialized registration limiter shared by all
@@ -44,6 +47,10 @@ public final class RegistrationSecurityStore {
     private final Dialect dialect;
     private final ErrorSink errorSink;
     private final int ipv6PrefixLength;
+    private LongSupplier clock = System::currentTimeMillis;
+
+    void setClock(LongSupplier clock) { this.clock = clock; }
+    private long now() { return clock.getAsLong(); }
 
     public RegistrationSecurityStore(DataSource dataSource, String prefix, Dialect dialect,
             int ipv6PrefixLength, ErrorSink errorSink) {
@@ -91,7 +98,7 @@ public final class RegistrationSecurityStore {
         try (Connection connection = dataSource.getConnection()) {
             beginLockedTransaction(connection);
             try {
-                long now = System.currentTimeMillis();
+                long now = now();
                 deleteExpiredReservations(connection, now);
 
                 if (hasPendingReservation(connection, accountKey, now)) {
@@ -160,8 +167,8 @@ public final class RegistrationSecurityStore {
                 }
 
                 upsertAccount(connection, reservation.accountKey, uuid, safeDisplayName(playerName),
-                        System.currentTimeMillis());
-                upsertLink(connection, reservation.ip, reservation.accountKey, System.currentTimeMillis());
+                        now());
+                upsertLink(connection, reservation.ip, reservation.accountKey, now());
                 deleteReservation(connection, token);
                 connection.commit();
                 return true;
@@ -197,7 +204,7 @@ public final class RegistrationSecurityStore {
             try (Connection connection = dataSource.getConnection()) {
                 beginLockedTransaction(connection);
                 try {
-                    long now = System.currentTimeMillis();
+                    long now = now();
                     upsertAccount(connection, accountKey, uuid, safeDisplayName(playerName), now);
                     upsertLink(connection, ip, accountKey, now);
                     connection.commit();
@@ -217,7 +224,7 @@ public final class RegistrationSecurityStore {
         try (Connection connection = dataSource.getConnection()) {
             String ip = IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength);
             String excluded = excludedPlayerName == null ? null : normalizeAccount(excludedPlayerName);
-            Network network = loadNetwork(connection, ip, excluded, System.currentTimeMillis());
+            Network network = loadNetwork(connection, ip, excluded, now());
             Set<String> accounts = new LinkedHashSet<>(network.registeredAccounts);
             if (excluded != null) {
                 accounts.remove(excluded);
@@ -227,6 +234,155 @@ public final class RegistrationSecurityStore {
             report("Could not retrieve linked account network", exception);
             return Collections.emptyList();
         }
+    }
+
+    public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, long cutoffMillis) {
+        try (Connection connection = dataSource.getConnection()) {
+            return computeView(connection, IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength),
+                    normalizeAccount(playerName), cutoffMillis);
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not evaluate registration security network", exception);
+            return null;
+        }
+    }
+
+    public AltGuardPolicy.Admission admitAuthenticated(String uuid, String playerName, String rawIp,
+            AltGuardPolicy policy) {
+        try {
+            String account = normalizeAccount(playerName);
+            String ip = IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength);
+            if (!policy.isEnabled() || policy.isExempt(playerName)) {
+                return recordAuthenticatedAccount(uuid, playerName, rawIp)
+                        ? AltGuardPolicy.Admission.decided(AltGuardPolicy.Action.NONE, null, true)
+                        : AltGuardPolicy.Admission.error();
+            }
+            try (Connection connection = dataSource.getConnection()) {
+                try {
+                    beginLockedTransaction(connection);
+                    long time = now();
+                    deleteExpiredReservations(connection, time);
+                    AltGuardPolicy.View view = computeView(connection, ip, account, policy.cutoffMillis(time));
+                    AltGuardPolicy.Action action = policy.actionFor(view.getRank());
+                    if (!action.records()) {
+                        rollback(connection);
+                        return AltGuardPolicy.Admission.decided(action, view, false);
+                    }
+                    upsertAccount(connection, account, uuid, safeDisplayName(playerName), time);
+                    upsertLink(connection, ip, account, time);
+                    try (PreparedStatement statement = connection.prepareStatement(sql(
+                            "DELETE FROM {prefix}registration_reservations_v2 WHERE account_key = ?"))) {
+                        statement.setString(1, account);
+                        statement.executeUpdate();
+                    }
+                    connection.commit();
+                    return AltGuardPolicy.Admission.decided(action, view, true);
+                } catch (SQLException | RuntimeException exception) {
+                    rollback(connection);
+                    throw exception;
+                }
+            }
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not admit authenticated account for registration security", exception);
+            return AltGuardPolicy.Admission.error();
+        }
+    }
+
+    private AltGuardPolicy.View computeView(Connection connection, String ip, String account, long cutoff)
+            throws SQLException {
+        Set<String> members = new HashSet<>();
+        Set<String> ips = new LinkedHashSet<>();
+        Map<String, Long> times = new HashMap<>();
+        Map<String, String> names = new HashMap<>();
+        boolean truncated = false;
+        String accountsSql = "SELECT account_key FROM {prefix}registration_links_v2 "
+                + "WHERE ipaddr = ? AND last_seen >= ? LIMIT 256";
+        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
+            statement.setString(1, ip);
+            statement.setLong(2, cutoff);
+            try (ResultSet result = statement.executeQuery()) {
+                int count = 0;
+                while (result.next()) { members.add(result.getString(1)); count++; }
+                truncated |= count == 256;
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement(sql(
+                "SELECT ipaddr FROM {prefix}registration_links_v2 "
+                        + "WHERE account_key = ? AND last_seen >= ? LIMIT 256"))) {
+            statement.setString(1, account);
+            statement.setLong(2, cutoff);
+            try (ResultSet result = statement.executeQuery()) {
+                int count = 0;
+                while (result.next()) { ips.add(result.getString(1)); count++; }
+                truncated |= count == 256;
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
+            for (String otherIp : ips) {
+                if (otherIp.equals(ip)) { continue; }
+                statement.setString(1, otherIp);
+                statement.setLong(2, cutoff);
+                try (ResultSet result = statement.executeQuery()) {
+                    int count = 0;
+                    while (result.next()) {
+                        count++;
+                        if (members.size() < 1024) { members.add(result.getString(1)); }
+                        if (members.size() >= 1024) { truncated = true; break; }
+                    }
+                    truncated |= count == 256;
+                }
+                if (members.size() >= 1024) { break; }
+            }
+        }
+        try (PreparedStatement statement = connection.prepareStatement(sql(
+                "SELECT account_key, display_name, created_at FROM {prefix}registration_reservations_v2 "
+                        + "WHERE ipaddr = ? AND expires_at >= ? LIMIT 256"))) {
+            statement.setString(1, ip);
+            statement.setLong(2, now());
+            try (ResultSet result = statement.executeQuery()) {
+                int count = 0;
+                while (result.next()) {
+                    String key = result.getString(1);
+                    members.add(key);
+                    names.put(key, result.getString(2));
+                    times.put(key, result.getLong(3));
+                    count++;
+                }
+                truncated |= count == 256;
+            }
+        }
+        boolean member = members.contains(account);
+        try (PreparedStatement statement = connection.prepareStatement(sql(
+                "SELECT display_name, registered_at FROM {prefix}registration_accounts_v2 WHERE account_key = ?"))) {
+            if (!member) {
+                statement.setString(1, account);
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next()) {
+                        members.add(account);
+                        names.put(account, result.getString(1));
+                        times.put(account, result.getLong(2));
+                    }
+                }
+            }
+            for (String key : members) {
+                statement.setString(1, key);
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next()) {
+                        names.put(key, result.getString(1));
+                        times.put(key, result.getLong(2));
+                    }
+                }
+                if (!names.containsKey(key)) { names.put(key, key); }
+            }
+        }
+        List<String> ordered = new ArrayList<>(members);
+        ordered.sort((left, right) -> {
+            int comparison = Long.compare(times.getOrDefault(left, Long.MAX_VALUE),
+                    times.getOrDefault(right, Long.MAX_VALUE));
+            return comparison != 0 ? comparison : left.compareTo(right);
+        });
+        int index = ordered.indexOf(account);
+        return new AltGuardPolicy.View(ordered, names, member,
+                index >= 0 ? index + 1 : ordered.size() + 1, truncated);
     }
 
     private void createSchema(Connection connection) throws SQLException {
@@ -281,7 +437,7 @@ public final class RegistrationSecurityStore {
                 while (result.next()) {
                     String account = normalizeAccount(result.getString("name"));
                     String ip = IpAddressNormalizer.normalize(result.getString("ipaddr"), ipv6PrefixLength);
-                    long now = System.currentTimeMillis();
+                    long now = now();
                     upsertAccount(connection, account, result.getString("uuid"),
                             safeDisplayName(result.getString("name")), now);
                     upsertLink(connection, ip, account, now);
@@ -299,13 +455,13 @@ public final class RegistrationSecurityStore {
                     for (int i = knownCount; i < legacyCount; i++) {
                         String key = "legacy:" + shortHash(ip) + ":" + i;
                         upsertAccount(connection, key, null, "legacy-account-" + (i + 1),
-                                System.currentTimeMillis());
-                        upsertLink(connection, ip, key, System.currentTimeMillis());
+                                now());
+                        upsertLink(connection, ip, key, now());
                     }
                 }
             }
 
-            insertMetadata(connection, MIGRATION_KEY, Long.toString(System.currentTimeMillis()));
+            insertMetadata(connection, MIGRATION_KEY, Long.toString(now()));
             connection.commit();
             return true;
         } catch (SQLException | RuntimeException exception) {
@@ -558,7 +714,7 @@ public final class RegistrationSecurityStore {
         return dialect == Dialect.MYSQL ? statement + " ENGINE=InnoDB" : statement;
     }
 
-    private static String normalizeAccount(String playerName) {
+    static String normalizeAccount(String playerName) {
         if (playerName == null) {
             throw new IllegalArgumentException("Player name cannot be null");
         }
