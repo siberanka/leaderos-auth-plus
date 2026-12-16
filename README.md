@@ -28,6 +28,7 @@
 - **E-posta Doğrulama** — İsteğe bağlı e-posta doğrulama, kayıt sonrası atma desteği
 - **Yanlış Şifrede Atma** — Yapılandırılabilir yanlış şifre koruması
 - **Kimlik Doğrulama Süresi** — Belirli süre içinde giriş yapmayan oyuncular atılır
+- **Giriş Penceresi** — Varsayılan kapalıdır; Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş ve gerektiğinde 2FA sunar. Kayıt sohbet akışında kalır. Minecraft sınırlaması nedeniyle yazılan metin ekranda gizlenmez. Bedrock formları, Velocity limbo ve Spigot sohbet akışı korunur
 
 #### 🔁 Yeniden Bağlanma ve Proxy Akışı (BungeeCord / Velocity)
 - **Proxy Tarafında Oturum Kontrolü (BungeeCord)** — Oyuncu proxy'ye girerken panelden oturumu (ad + IP + sabit user-agent) sorulur; geçerli oturumu olan oyuncu auth sunucusuna hiç uğramadan istediği sunucuya gider. Karar yine panelindir; hata veya zaman aşımında eski akış (auth sunucusu) uygulanır
@@ -55,6 +56,9 @@
 - **Tab-Complete Gizleme** — Giriş yapmamış oyunculara sadece auth komutları gösterilir, namespace'li komutlar da filtrelenir (Bukkit 1.13+, BungeeCord)
 - **Komut Cooldown** — Giriş yapmamış oyuncular için komut spam koruması (Bukkit, Velocity)
 - **Gelişmiş Yan Hesap Takibi** — Oyuncunun geçmişte kullandığı hesap–IP ilişkilerini tam ve geçişli bir grafik olarak izler; ilişkili ağlardaki çoklu hesap kullanımları loglanır ve Discord'a (Webhook) bildirilebilir
+- **Yan Hesap Koruması** — Varsayılan kapalıdır; son `window-days` günündeki IP ağına bağlı hesapları ilk görülme sırasıyla değerlendirir. Yeni hesaplar eskileri yerinden etmez; reddedilen hesaplar kaydedilmez veya duyurulmaz. Oyunculara IP, hesap sayısı veya diğer hesap adları gösterilmez. Yasak yalnızca başarılı kimlik doğrulamasından sonra uygulanır
+  - Bukkit ve Velocity'de kullanılabilir; BungeeCord'da koruma auth backend üzerinde çalışır. Muafiyet için `exempt-accounts` veya `leaderos.auth.alt.exempt` kullanın
+  - Kayıt limiti mesajı ilişkili hesap adlarını veya limit değerini göstermez
 - **Eylem Engelleme** — Giriş yapmamış oyuncular hareket edemez, sohbet edemez, etkileşimde bulunamaz, blok kırıp/koyamaz
 - **Anti-Bot** — IP tabanlı bağlantı sınırlaması bot saldırılarını önlemeye yardımcı olur
 - **Kullanıcı Adı Doğrulama** — Büyük/küçük harf uyumsuzluğu tespiti ve geçersiz kullanıcı adı engelleme
@@ -109,6 +113,7 @@
 | `/leaderosauth reload` | Yapılandırmayı ve dil dosyalarını yeniler (Bukkit: `leaderos.reload`, Velocity: `leaderosauth.reload`) |
 | `/leaderosauth setspawn` | Auth spawn noktasını ayarla |
 | `/leaderosauth unlinkbedrock <oyuncu>` | Hesabın Bedrock (Xbox) giriş güvenini kaldırır (`leaderos.bedrock.unlink`; Bukkit ve Velocity) |
+| `/leaderosauth unban <oyuncu>` | Eklentinin kendi yasağını kaldırır (`leaderos.auth.unban`; Bukkit ve Velocity) |
 
 **Komut Takma Adları:** `log`, `l`, `gir`, `giriş`, `reg`, `kaydol`, `kayıt`, `2fa`
 
@@ -139,6 +144,7 @@
 - **Email Verification** — Optional email verification with kick-after-register support
 - **Kick on Wrong Password** — Configurable wrong password kick protection
 - **Auth Timeout** — Players are kicked if they fail to authenticate within a configurable time limit
+- **Login Dialog** — Off by default; Paper/Folia 1.21.7+ offers login and 2FA when needed in the pre-join configuration phase. Registration remains in the chat flow. Text is visible on screen due to a Minecraft limitation. Bedrock forms, Velocity limbo and Spigot chat flows remain available
 
 #### 🔁 Reconnects and Proxy Flow (BungeeCord / Velocity)
 - **Proxy-side Session Check (BungeeCord)** — While a player logs in to the proxy, the panel is asked for its session (name + IP + fixed user agent); a player with a valid session goes straight to the server it asked for without visiting the auth server. The panel still decides; errors or timeouts fall back to the auth server
@@ -166,6 +172,9 @@
 - **Tab-Complete Hiding** — Hides all commands from tab-completion except auth commands, including namespaced commands (Bukkit 1.13+, BungeeCord)
 - **Command Cooldown** — Rate-limiting for unauthenticated player commands to prevent API flooding (Bukkit, Velocity)
 - **Advanced Alt Account Tracking** — Tracks historical account–IP relationships as a complete transitive graph; linked-network activity is logged and can be forwarded to Discord via Webhooks
+- **Alt Guard** — Off by default; evaluates accounts linked through recent IP networks within `window-days`, ordered by first appearance. Newer accounts cannot displace older ones; refused accounts are neither recorded nor announced. Players never see IPs, account counts or other account names. Bans are applied only after successful authentication
+  - Available on Bukkit and Velocity; with BungeeCord the guard runs on the auth backend. Use `exempt-accounts` or `leaderos.auth.alt.exempt` for exemptions
+  - The registration limit message does not show linked account names or the limit
 - **Action Blocking** — Unauthenticated players cannot move, chat, interact, break/place blocks, open inventories, or perform any action
 - **Anti-Bot** — IP-based connection limiting helps prevent bot attacks
 - **Username Validation** — Username case mismatch detection and invalid username blocking
@@ -220,6 +229,7 @@
 | `/leaderosauth reload` | Reloads configuration and language files (Bukkit: `leaderos.reload`, Velocity: `leaderosauth.reload`) |
 | `/leaderosauth setspawn` | Set the auth spawn location |
 | `/leaderosauth unlinkbedrock <player>` | Removes the Bedrock (Xbox) login trust of an account (`leaderos.bedrock.unlink`; Bukkit and Velocity) |
+| `/leaderosauth unban <player>` | Removes the plugin's own ban (`leaderos.auth.unban`; Bukkit and Velocity) |
 
 **Command Aliases:** `log`, `l`, `gir`, `giriş`, `reg`, `kaydol`, `kayıt`, `2fa`
 
@@ -317,6 +327,29 @@ settings:
     max-accounts-per-ip: 3
     ipv6-prefix-length: 64
     reservation-timeout-seconds: 600
+
+  # Yan hesap koruması / Alt guard
+  alt-guard:
+    enabled: false  # etkinleştirmek için true / set true to enable
+    window-days: 30  # geçmiş gün sayısı / history in days
+    actions:  # hesap sırasına göre / by account rank
+      '2': WARN
+      '3': TITLE
+      '4': DENY
+    exempt-accounts: []  # muaf hesaplar / exempt accounts
+    ban:
+      provider: AUTO  # AUTO, AUTH, LITEBANS, ADVANCEDBAN, COMMAND
+      duration: permanent  # permanent veya m/h/d / permanent or m/h/d
+      reason: "Multiple accounts"  # yasak nedeni / ban reason
+      command: "ban {player} {reason}"  # COMMAND şablonu / COMMAND template
+
+  # Katılım öncesi giriş penceresi / Pre-join login dialog
+  dialog-login:
+    enabled: false  # etkinleştirmek için true / set true to enable
+    timeout-seconds: 60  # süre / timeout
+    max-attempts: 3  # deneme sayısı / attempts
+    on-cancel: FALLBACK  # FALLBACK veya/or KICK
+    register: true  # tanımlı, henüz kullanılmıyor / defined, not yet used
 
   # Veritabanı bağlantı ayarları / Database Connection settings (SQLITE or MYSQL)
   database:
@@ -422,6 +455,19 @@ settings:
     trust-xbox: false
     trust-idle-days: 7
     trust-max-age-days: 30
+  alt-guard:
+    enabled: false
+    window-days: 30
+    actions:
+      '2': WARN
+      '3': TITLE
+      '4': DENY
+    exempt-accounts: []
+    ban:
+      provider: AUTO  # AUTO, AUTH, LITEBANS, COMMAND
+      duration: permanent
+      reason: "Multiple accounts"
+      command: "ban {player} {reason}"
 ```
 
 ---

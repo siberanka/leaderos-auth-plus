@@ -13,6 +13,8 @@ LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplar�
 3. [Ağ yapısı seçimi](#3-ağ-yapısı-seçimi)
 4. [Kurulum](#4-kurulum)
 5. [Yapılandırma başvurusu](#5-yapılandırma-başvurusu)
+   - [Alt guard (yan hesap koruması)](#alt-guard-yan-hesap-koruması)
+   - [Giriş penceresi (dialog)](#giriş-penceresi-dialog)
 6. [Komutlar ve izinler](#6-komutlar-ve-izinler)
 7. [Oturumlar ve yeniden bağlanma](#7-oturumlar-ve-yeniden-bağlanma)
 8. [Bedrock / Geyser / Floodgate](#8-bedrock--geyser--floodgate)
@@ -205,6 +207,37 @@ Tüm anahtarlar `settings:` altındadır.
 | `discord.embed-color` | `16711680` | Ondalık renk |
 | `discord.debug` | `false` | Webhook yanıtlarını logla |
 
+Kayıt limiti mesajı ilişkili hesap adlarını veya limiti göstermez.
+
+#### Alt guard (yan hesap koruması)
+
+Varsayılan olarak kapalıdır. Etkinleştirmeden önce ortak bağlantı kullanan oyuncuları ve muafiyetleri değerlendirin; `alt-guard.enabled: true` ile açın. Son `window-days` günündeki IP ilişkilerinin oluşturduğu ağdaki hesaplar ilk görülme sırasına göre değerlendirilir. Yeni hesaplar eski hesapları yerinden etmez. Reddedilen hesaplar kaydedilmez veya duyurulmaz; oyuncular IP, hesap sayısı veya diğer hesapların adlarını görmez. Yasak yalnızca bu bağlantıda başarılı kimlik doğrulamasından sonra uygulanır. BungeeCord'da koruma proxy üzerinde değil, auth backend üzerinde çalışır.
+
+| Anahtar | Varsayılan | Açıklama |
+|---|---|---|
+| `alt-guard.enabled` | `false` | Korumayı açar |
+| `alt-guard.window-days` | `30` | Ağ geçmişi, gün (1–365) |
+| `alt-guard.actions` | `2: WARN`, `3: TITLE`, `4: DENY` | Hesap sırasına göre eylemler |
+| `alt-guard.exempt-accounts` | `[]` | Muaf hesap adları |
+| `alt-guard.ban.provider` | `AUTO` | `AUTO`, `AUTH`, `LITEBANS`, `ADVANCEDBAN` veya `COMMAND` |
+| `alt-guard.ban.duration` | `permanent` | Kalıcı veya sayı ve `m`, `h`, `d` |
+| `alt-guard.ban.reason` | `Multiple accounts` | Yasak nedeni |
+| `alt-guard.ban.command` | `ban {player} {reason}` | `COMMAND` şablonu; `{duration}` da kullanılabilir |
+
+Eylemler `NONE`, `WARN`, `TITLE`, `DENY`, `KICK` veya `BAN` olabilir; her sıra için tanımlanan en yüksek uygun eşik uygulanır. Varsayılanlarla ikinci hesap uyarılır, üçüncüye başlık gösterilir, dördüncü ve sonrakiler reddedilir. `leaderos.auth.alt.exempt` izni de muafiyet sağlar. `AUTO`, Bukkit'te önce LiteBans, sonra AdvancedBan, yoksa `AUTH` seçer. `AUTH` eklentinin kendi yasak kaydını kullanır; harici sağlayıcıların yasaklarını kendi komutlarıyla kaldırın.
+
+#### Giriş penceresi (dialog)
+
+Varsayılan olarak kapalıdır; açmak için `dialog-login.enabled: true` kullanın. Paper/Folia 1.21.7+ üzerinde katılım öncesi yapılandırma aşamasında giriş ve gerektiğinde 2FA için çalışır; kayıt sohbet akışında kalır. Minecraft sınırlaması nedeniyle şifre dahil yazılan metin ekranda gizlenmez; etkinleştirmeden önce oyuncularınızı bilgilendirin. Bedrock oyuncuları formları kullanmaya devam eder; Velocity limbo ve Spigot sohbet akışını kullanır.
+
+| Anahtar | Varsayılan | Açıklama |
+|---|---|---|
+| `dialog-login.enabled` | `false` | Pencereyi açar |
+| `dialog-login.timeout-seconds` | `60` | Süre, saniye (15–120) |
+| `dialog-login.max-attempts` | `3` | En fazla deneme (1–10) |
+| `dialog-login.on-cancel` | `FALLBACK` | İptalde sohbet akışına dön; `KICK` bağlantıyı keser |
+| `dialog-login.register` | `true` | Tanımlıdır, ancak mevcut sürümde kullanılmaz |
+
 #### Veritabanı
 
 | Anahtar | Varsayılan | Açıklama |
@@ -262,6 +295,8 @@ Bukkit ile ortak anahtarlar (`lang`, `url`, `api-key`, `debug-mode`, `session`, 
 
 > `register-limit.enabled: true` iken veritabanı başlatılamazsa Velocity eklentisi güvenlik gereği başlamaz.
 
+Velocity'de `alt-guard` anahtarları, varsayılanları ve eylemleri Bukkit ile aynıdır. `alt-guard.ban.provider` için `AUTO`, `AUTH`, `LITEBANS` ve `COMMAND` desteklenir; `ADVANCEDBAN` yalnızca Bukkit'tedir. `AUTO`, LiteBans yüklüyse onu, değilse `AUTH` seçer. Velocity'de giriş penceresi bulunmaz.
+
 ### 5.4 Dil dosyaları
 
 Bukkit ve Velocity'de tüm mesajlar `lang/en.yml` ve `lang/tr.yml` dosyalarındadır. `{prefix}`, `{seconds}`, `{min}`, `{max}`, `{player}` gibi yer tutucular desteklenir. Renk kodları `&` ve `#RRGGBB` biçimindedir.
@@ -288,6 +323,7 @@ Takma adlar yapılandırmadaki `*-commands` listelerinden gelir.
 | `/leaderosauth reload` | Velocity | `leaderosauth.reload` | Yapılandırma, dil, veritabanı ve gizliyi yeniler |
 | `/leaderosauth setspawn` | Bukkit | `leaderos.setspawn` | Auth spawn noktasını bulunduğunuz yer yapar |
 | `/leaderosauth unlinkbedrock <oyuncu>` | Bukkit, Velocity | `leaderos.bedrock.unlink` | Hesabın Xbox (XUID) bağını kaldırır |
+| `/leaderosauth unban <oyuncu>` | Bukkit, Velocity | `leaderos.auth.unban` | Eklentinin kendi yasak kaydını kaldırır |
 | `/alt [oyuncu]` | Bukkit | `leaderos.auth.alt` | Bilinen yan hesapları listeler |
 | `/alt delete <oyuncu>` | Bukkit | `leaderos.auth.alt.delete` | Oyuncunun yan hesap kayıtlarını siler |
 
@@ -297,7 +333,7 @@ Takma adlar yapılandırmadaki `*-commands` listelerinden gelir.
 |---|---|
 | `leaderos.auth.alt.notify` | Yan hesap girişlerinde bildirim alır |
 | `leaderos.auth.alt.notify.seevanished` | Görünmez oyuncuların bildirimlerini de görür |
-| `leaderos.auth.alt.exempt` | Bildirimlerden muaf tutulur (güvenlik grafiğine yine yazılır) |
+| `leaderos.auth.alt.exempt` | Yan hesap korumasından ve bildirimlerden muaf tutar; Bukkit ve Velocity'de kullanılabilir |
 
 ### PlaceholderAPI (Bukkit)
 
@@ -446,6 +482,8 @@ Eklenti AuthMe API'sini sağlar (`provides: AuthMe`); AuthMe'ye bağımlı eklen
 
 ### Diğer önlemler
 
+Yan hesap koruması hesapları ilk görülme sırasına göre değerlendirir; böylece yeni hesaplar eski hesapları sıralamada geriye iterek onların erişimini engelleyemez. Yalnızca yapılandırılan gün aralığındaki ağ geçmişi dikkate alınır.
+
 - Doğrulanmamış oyuncu için hareket, sohbet, komut, blok, envanter, eşya atma/değiştirme ve etkileşim engellenir.
 - Giriş, kayıt ve 2FA komutları Bukkit konsol loglarından gizlenir (şifre sızıntısını önler).
 - Proxy'de "giriş yapmış" durumu isme değil bağlantının kendisine bağlıdır; aynı isimle gelen başka bir bağlantıya geçemez.
@@ -463,7 +501,7 @@ Eklenti AuthMe API'sini sağlar (`provides: AuthMe`); AuthMe'ye bağımlı eklen
 
 - Kayıt hakkı panel isteğinden **önce**, veritabanında tek bir işlem (transaction) içinde ayrılır; aynı anda gönderilen kayıtlar limiti aşamaz.
 - Limit yalnızca o anki IP'yi değil, ortak IP kullanmış tüm hesap–IP ağını sayar. IPv6 adresleri `ipv6-prefix-length` önekine göre gruplanır; adres değiştirmek limiti sıfırlamaz.
-- Başarılı her giriş güvenlik grafiğine yazılır; bu kayıt Discord bildirimi, muafiyet izni ve `expiration-time` ayarından bağımsızdır.
+- Kabul edilen başarılı girişler güvenlik grafiğine yazılır; reddedilen hesaplar kaydedilmez veya duyurulmaz.
 - Veritabanı hatasında kayıt **reddedilir** (fail-closed).
 - Yan hesap bulunduğunda `leaderos.auth.alt.notify` izinli yetkililere ve (açıksa) Discord'a bildirim gider.
 
