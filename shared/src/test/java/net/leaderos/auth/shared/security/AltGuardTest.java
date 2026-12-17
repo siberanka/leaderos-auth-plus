@@ -238,13 +238,14 @@ class AltGuardTest {
     }
 
     @Test
-    void knownAccountsAreNeverRefused() throws Exception {
+    void trustedAccountsAreNeverRefused() throws Exception {
         RegistrationSecurityStore store = store("known.db");
         for (String name : new String[]{"A", "B", "C", "D", "E"}) {
             record(store, name, "10.0.0.1");
         }
         AltGuardPolicy.View view = view(store, "E");
         assertTrue(view.isKnown());
+        assertTrue(view.isTrusted());
         assertEquals(5, view.getRank());
         AltGuardPolicy.Admission denied = admit(store, "E", policy);
         assertEquals(AltGuardPolicy.Action.TITLE, denied.getAction());
@@ -284,7 +285,8 @@ class AltGuardTest {
             clock.addAndGet(1000);
         }
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("DELETE FROM test_registration_meta_v2 WHERE meta_key = 'alt_guard_admitted_seeded'");
+            statement.execute("DELETE FROM test_registration_meta_v2 WHERE meta_key IN "
+                    + "('alt_guard_admitted_seeded', 'alt_guard_trusted_seeded')");
         }
         RegistrationSecurityStore upgraded = initializedStore(source);
         upgraded.setClock(clock::get);
@@ -295,25 +297,36 @@ class AltGuardTest {
         RegistrationSecurityStore restarted = initializedStore(source);
         restarted.setClock(clock::get);
         assertFalse(restarted.evaluateAltNetwork("10.0.0.1", "F", policy).isKnown());
+        assertTrue(restarted.evaluateAltNetwork("10.0.0.1", "D", policy).isTrusted());
     }
 
     @Test
     void sharedAddressesAreIgnored() throws Exception {
         RegistrationSecurityStore store = store("shared.db");
-        record(store, "A", "10.0.0.1");
-        record(store, "B", "10.0.0.1");
-        record(store, "C", "10.0.0.1");
+        for (String name : new String[]{"A", "B", "C", "X"}) {
+            record(store, name, "10.0.0.1");
+        }
+        // A configured threshold at or below the limit is raised to limit + 1 (here 4).
         AltGuardPolicy shared = sharedPolicy(3);
+        assertEquals(4, shared.getEffectiveSharedIpThreshold());
         AltGuardPolicy.View view = store.evaluateAltNetwork("10.0.0.1", "D", shared);
         assertTrue(view.isSharedIp());
         assertEquals(1, view.getRank());
         assertEquals(AltGuardPolicy.Action.NONE, admit(store, "D", shared).getAction());
         assertEquals(AltGuardPolicy.Action.DENY, admit(store, "E", sharedPolicy(0)).getAction());
-        // Second hop: a shared address of the account's own history is skipped as well.
+        // A shared address of the account's own history is skipped as well.
         record(store, "P", "10.0.0.9");
         record(store, "Q", "10.0.0.9");
         assertTrue(store.recordAuthenticatedAccount(uuid(), "Q", "10.0.0.1"));
         assertEquals(2, store.evaluateAltNetwork("10.0.0.9", "Q", shared).getRank());
+        // Below the effective threshold an address is never shared, so one person cannot exempt their own address.
+        RegistrationSecurityStore own = store("shared-own.db");
+        join(own, "A", "10.0.0.1", shared);
+        join(own, "B", "10.0.0.1", shared);
+        join(own, "C", "10.0.0.1", shared);
+        AltGuardPolicy.Admission fourth = join(own, "D", "10.0.0.1", shared);
+        assertEquals(AltGuardPolicy.Action.DENY, fourth.getAction());
+        assertEquals(AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT, fourth.getReason());
     }
 
     @Test
@@ -329,6 +342,7 @@ class AltGuardTest {
         assertEquals(2, view(store, "C").getRank());
         AltGuardPolicy.View inspected = store.inspectAccount("C", policy);
         assertTrue(inspected.isKnown());
+        assertTrue(inspected.isTrusted());
         assertEquals(2, inspected.getRank());
         assertEquals(AltGuardPolicy.Action.WARN, policy.actionFor(inspected));
         assertTrue(AltGuardStaff.formatCheck("{player} {rank}/{size} {action} {network}", "C", inspected, policy)
@@ -337,6 +351,326 @@ class AltGuardTest {
         assertEquals(256, sharedPolicy(1000).getSharedIpThreshold());
         assertEquals(2, sharedPolicy(1).getSharedIpThreshold());
         assertEquals(0, sharedPolicy(-5).getSharedIpThreshold());
+        assertEquals(8, sharedPolicy(0).getEffectiveSharedIpThreshold());
+        assertEquals(30, sharedPolicy(30).getEffectiveSharedIpThreshold());
+        assertTrue(AltGuardStaff.formatCheck("{trusted} {reason}", "C", inspected, policy).equals("true TRUSTED"));
+    }
+
+    // ---- 1.3.2: limit, merge and trust rules -------------------------------------------------------------
+
+    private AltGuardPolicy.Admission join(RegistrationSecurityStore store, String name, String ip,
+            AltGuardPolicy selected) {
+        AltGuardPolicy.Admission admission = store.admitAuthenticated(uuid(), name, ip, selected);
+        assertFalse(admission.isError());
+        clock.addAndGet(1000);
+        return admission;
+    }
+
+    private AltGuardPolicy.Verdict look(RegistrationSecurityStore store, String name, String ip) {
+        return policy.judge(store.evaluateAltNetwork(ip, name, policy));
+    }
+
+    private void assertRefused(AltGuardPolicy.Admission admission, AltGuardPolicy.Reason reason) {
+        assertEquals(AltGuardPolicy.Action.DENY, admission.getAction());
+        assertFalse(admission.isRecorded());
+        assertEquals(reason, admission.getReason());
+    }
+
+    private void assertAdmitted(AltGuardPolicy.Admission admission) {
+        assertTrue(admission.getAction().records(), () -> "refused: " + admission.getReason());
+        assertTrue(admission.isRecorded());
+    }
+
+    @Test
+    void newAccountIsRefusedOnceTheNetworkHoldsTheLimit() throws Exception {
+        RegistrationSecurityStore store = store("limit.db");
+        assertEquals(3, policy.getLimit());
+        assertEquals(AltGuardPolicy.Action.NONE, join(store, "A", "10.0.0.1", policy).getAction());
+        assertEquals(AltGuardPolicy.Action.WARN, join(store, "B", "10.0.0.1", policy).getAction());
+        assertEquals(AltGuardPolicy.Action.TITLE, join(store, "C", "10.0.0.1", policy).getAction());
+        AltGuardPolicy.Verdict preLogin = look(store, "D", "10.0.0.1");
+        assertEquals(AltGuardPolicy.Action.DENY, preLogin.getAction());
+        assertEquals(AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT, preLogin.getReason());
+        assertRefused(join(store, "D", "10.0.0.1", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+        // The same new account from a fresh address is a separate history and is let in.
+        assertAdmitted(join(store, "D", "10.0.0.2", policy));
+        // Existing accounts keep working and keep their ranks.
+        assertAdmitted(join(store, "C", "10.0.0.1", policy));
+        assertEquals(3, view(store, "C").getRank());
+    }
+
+    @Test
+    void mergingHistoriesKeepsOnlyTheOldestAccounts() throws Exception {
+        RegistrationSecurityStore store = store("merge.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        // The player changes address and opens a fourth account there: nothing links it yet.
+        assertAdmitted(join(store, "D", "10.0.0.2", policy));
+        // Logging in with the old main from the new address joins the histories; the main is among the oldest.
+        AltGuardPolicy.View merged = store.evaluateAltNetwork("10.0.0.2", "A", policy);
+        assertTrue(merged.isMerge());
+        assertEquals(1, merged.getRank());
+        assertAdmitted(join(store, "A", "10.0.0.2", policy));
+        // The newest account is now over the limit, from any address.
+        assertRefused(join(store, "D", "10.0.0.2", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        assertRefused(join(store, "D", "10.0.0.1", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        assertRefused(join(store, "D", "10.0.0.3", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        // The three oldest keep working from every address.
+        assertAdmitted(join(store, "B", "10.0.0.2", policy));
+        assertAdmitted(join(store, "C", "10.0.0.3", policy));
+    }
+
+    @Test
+    void newerAccountCannotJoinAnOlderHistory() throws Exception {
+        RegistrationSecurityStore store = store("join.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        join(store, "D", "10.0.0.2", policy);
+        // The new account tries the old address: it would be fourth in the combined history, nothing is written.
+        AltGuardPolicy.Admission refused = join(store, "D", "10.0.0.1", policy);
+        assertRefused(refused, AltGuardPolicy.Reason.MERGE_OVER_LIMIT);
+        assertTrue(refused.getView().isMerge());
+        assertEquals(4, view(store, "D").getRank());
+        assertFalse(store.evaluateAltNetwork("10.0.0.2", "D", policy).isMerge());
+        assertAdmitted(join(store, "D", "10.0.0.2", policy));
+        // A new account on the second address is refused once D and an old account share it.
+        join(store, "A", "10.0.0.2", policy);
+        assertRefused(join(store, "E", "10.0.0.2", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+    }
+
+    @Test
+    void historyIsFollowedAcrossEveryAddress() throws Exception {
+        RegistrationSecurityStore store = store("transitive.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        join(store, "D", "10.0.0.2", policy);
+        join(store, "E", "10.0.0.3", policy);
+        assertAdmitted(join(store, "D", "10.0.0.3", policy));
+        assertAdmitted(join(store, "A", "10.0.0.3", policy));
+        // E never used A's address, but A and D link it to the whole history (three hops away).
+        AltGuardPolicy.View view = store.evaluateAltNetwork("10.0.0.3", "E", policy);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (String key : view.getOrderedAccounts()) {
+            names.add(view.getDisplayNames().get(key));
+        }
+        assertEquals(Arrays.asList("A", "B", "C", "D", "E"), names);
+        assertRefused(join(store, "E", "10.0.0.3", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        assertRefused(join(store, "D", "10.0.0.2", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        // A new account on any address of the history is refused; on an unrelated address it is a new history.
+        assertRefused(join(store, "F", "10.0.0.2", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+        assertAdmitted(join(store, "F", "10.0.0.8", policy));
+    }
+
+    @Test
+    void refusedLoginsCannotDisplaceAnyone() throws Exception {
+        RegistrationSecurityStore store = store("displace.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        for (int i = 0; i < 20; i++) {
+            assertTrue(store.recordRegisteredAccount(uuid(), "Spam" + i, "10.0.0.1"));
+            assertRefused(join(store, "Spam" + i, "10.0.0.1", policy),
+                    AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+        }
+        // Refused registrations are neither counted nor followed, and they never make the address shared.
+        AltGuardPolicy shared = sharedPolicy(4);
+        assertFalse(store.evaluateAltNetwork("10.0.0.1", "Z", shared).isSharedIp());
+        assertEquals(AltGuardPolicy.Action.DENY, admit(store, "Z", shared).getAction());
+        for (String name : new String[]{"A", "B", "C"}) {
+            assertAdmitted(join(store, name, "10.0.0.1", policy));
+        }
+        assertEquals(3, view(store, "C").getRank());
+        // A refused registration that comes back from another address still carries its own history.
+        assertRefused(join(store, "Spam0", "10.0.0.5", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+    }
+
+    @Test
+    void ownerOfAnAccountIsNeverNeededToRefuseIt() throws Exception {
+        // Nothing an outsider does without logging in (connecting with someone's name, registering other
+        // names) is recorded, so ranks of existing accounts never change through such attempts.
+        RegistrationSecurityStore store = store("outsider.db");
+        join(store, "Victim", "10.0.0.1", policy);
+        join(store, "X1", "10.0.0.7", policy);
+        join(store, "X2", "10.0.0.7", policy);
+        join(store, "X3", "10.0.0.7", policy);
+        for (int i = 0; i < 5; i++) {
+            look(store, "Victim", "10.0.0.7");
+            assertTrue(store.recordRegisteredAccount(uuid(), "Fake" + i, "10.0.0.1"));
+        }
+        assertEquals(1, view(store, "Victim").getRank());
+        assertAdmitted(join(store, "Victim", "10.0.0.1", policy));
+        assertFalse(store.evaluateAltNetwork("10.0.0.1", "Victim", policy).isMerge());
+    }
+
+    @Test
+    void trustedHistoryIsKeptButCannotGrow() throws Exception {
+        RegistrationSecurityStore store = store("trusted-grow.db");
+        for (String name : new String[]{"T1", "T2", "T3", "T4", "T5"}) {
+            record(store, name, "10.0.0.1");
+        }
+        for (String name : new String[]{"T1", "T2", "T3", "T4", "T5"}) {
+            AltGuardPolicy.Admission admission = join(store, name, "10.0.0.1", policy);
+            assertAdmitted(admission);
+            assertEquals(AltGuardPolicy.Reason.TRUSTED, admission.getReason());
+        }
+        assertRefused(join(store, "N", "10.0.0.1", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+        // A new account made elsewhere is let in until a trusted account joins that address.
+        assertAdmitted(join(store, "K", "10.0.0.2", policy));
+        assertRefused(join(store, "K", "10.0.0.1", policy), AltGuardPolicy.Reason.MERGE_OVER_LIMIT);
+        assertAdmitted(join(store, "T2", "10.0.0.2", policy));
+        assertRefused(join(store, "K", "10.0.0.2", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        // Staff can still let a refused account in.
+        assertEquals(Boolean.TRUE, store.allowAccount("K"));
+        assertEquals(AltGuardPolicy.Reason.TRUSTED, join(store, "K", "10.0.0.2", policy).getReason());
+    }
+
+    @Test
+    void banIsOnlyUsedWhenEnabled() throws Exception {
+        Map<Integer, AltGuardPolicy.Action> actions = new HashMap<>();
+        actions.put(2, AltGuardPolicy.Action.WARN);
+        actions.put(4, AltGuardPolicy.Action.BAN);
+        AltGuardPolicy off = new AltGuardPolicy(true, 30, actions, null, 0, false, false);
+        AltGuardPolicy on = new AltGuardPolicy(true, 30, actions, null, 0, false, true);
+        assertEquals(AltGuardPolicy.Action.DENY, off.actionFor(4));
+        assertEquals(AltGuardPolicy.Action.BAN, on.actionFor(9));
+        assertEquals(3, off.getLimit());
+        RegistrationSecurityStore store = store("ban.db");
+        join(store, "A", "10.0.0.1", off);
+        join(store, "B", "10.0.0.1", off);
+        join(store, "C", "10.0.0.1", off);
+        assertEquals(AltGuardPolicy.Action.DENY, join(store, "D", "10.0.0.1", off).getAction());
+        assertEquals(AltGuardPolicy.Action.BAN, join(store, "D", "10.0.0.1", on).getAction());
+        // A known account over the limit is only ever refused, never banned or kicked.
+        join(store, "E", "10.0.0.2", on);
+        join(store, "A", "10.0.0.2", on);
+        assertEquals(AltGuardPolicy.Action.DENY, join(store, "E", "10.0.0.2", on).getAction());
+        actions.put(4, AltGuardPolicy.Action.KICK);
+        AltGuardPolicy kick = new AltGuardPolicy(true, 30, actions, null, 0, false, false);
+        assertEquals(AltGuardPolicy.Action.KICK, join(store, "F", "10.0.0.1", kick).getAction());
+        assertEquals(AltGuardPolicy.Action.DENY, join(store, "E", "10.0.0.2", kick).getAction());
+    }
+
+    @Test
+    void withoutARefusingRankThereIsNoLimit() throws Exception {
+        Map<Integer, AltGuardPolicy.Action> actions = new HashMap<>();
+        actions.put(2, AltGuardPolicy.Action.WARN);
+        actions.put(3, AltGuardPolicy.Action.TITLE);
+        AltGuardPolicy warnOnly = new AltGuardPolicy(true, 30, actions, null, 3, false, false);
+        assertEquals(Integer.MAX_VALUE, warnOnly.getLimit());
+        assertEquals(3, warnOnly.getEffectiveSharedIpThreshold());
+        RegistrationSecurityStore store = store("nolimit.db");
+        for (int i = 0; i < 8; i++) {
+            assertAdmitted(join(store, "P" + i, "10.0.0.1", warnOnly));
+        }
+    }
+
+    @Test
+    void oldLinksLeaveTheHistory() throws Exception {
+        RegistrationSecurityStore store = store("expiry.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        join(store, "D", "10.0.0.2", policy);
+        join(store, "A", "10.0.0.2", policy);
+        assertRefused(join(store, "D", "10.0.0.2", policy), AltGuardPolicy.Reason.RANK_OVER_LIMIT);
+        clock.addAndGet(31L * 86_400_000L);
+        // Nobody used the addresses inside the window: the histories are no longer linked.
+        assertAdmitted(join(store, "D", "10.0.0.2", policy));
+        assertAdmitted(join(store, "C", "10.0.0.1", policy));
+    }
+
+    @Test
+    void upgradeFrom131TrustsEveryAdmittedAccount() throws Exception {
+        DataSource source = dataSource("upgrade131.db");
+        RegistrationSecurityStore first = initializedStore(source);
+        first.setClock(clock::get);
+        for (String name : new String[]{"A", "B", "C", "D", "E"}) {
+            assertTrue(first.recordExemptAccount(uuid(), name, "10.0.0.1"));
+            clock.addAndGet(1000);
+        }
+        try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("DELETE FROM test_registration_meta_v2 WHERE meta_key = 'alt_guard_trusted_seeded'");
+            statement.execute("DROP TABLE test_alt_guard_trusted_v1");
+        }
+        RegistrationSecurityStore upgraded = initializedStore(source);
+        upgraded.setClock(clock::get);
+        assertEquals(AltGuardPolicy.Reason.TRUSTED, admit(upgraded, "E", policy).getReason());
+        assertEquals(AltGuardPolicy.Action.DENY, admit(upgraded, "F", policy).getAction());
+        // Admitted after the upgrade: held to the limit.
+        assertTrue(upgraded.recordExemptAccount(uuid(), "G", "10.0.0.2"));
+        assertFalse(upgraded.evaluateAltNetwork("10.0.0.2", "G", policy).isTrusted());
+    }
+
+    @Test
+    void carrierNatDoesNotJoinStrangers() throws Exception {
+        RegistrationSecurityStore store = store("cgnat.db");
+        // Eight players seen on one carrier NAT address before the upgrade (trusted): the address is shared.
+        for (int i = 0; i < 8; i++) {
+            record(store, "T" + i, "10.8.0." + i);
+            record(store, "T" + i, "100.64.0.1");
+        }
+        AltGuardPolicy.View view = store.evaluateAltNetwork("100.64.0.1", "Newcomer", policy);
+        assertTrue(view.isSharedIp());
+        assertEquals(0, view.getKnownCount());
+        assertAdmitted(join(store, "Newcomer", "100.64.0.1", policy));
+        // Each player's own history stays their own.
+        assertEquals(1, store.evaluateAltNetwork("10.8.0.3", "T3", policy).getRank());
+        // On a fresh carrier address, the fourth stranger cannot be told from a fourth account: refused, and the
+        // refusal writes nothing, so refused attempts can never turn an address into a shared one.
+        for (int i = 0; i < 8; i++) {
+            assertAdmitted(join(store, "M" + i, "10.9.0." + i, policy));
+        }
+        for (int i = 0; i < 3; i++) {
+            assertAdmitted(join(store, "M" + i, "100.64.0.2", policy));
+        }
+        for (int round = 0; round < 3; round++) {
+            for (int i = 3; i < 8; i++) {
+                assertRefused(join(store, "M" + i, "100.64.0.2", policy), AltGuardPolicy.Reason.MERGE_OVER_LIMIT);
+            }
+        }
+        assertFalse(store.evaluateAltNetwork("100.64.0.2", "X", policy).isSharedIp());
+        // Staff can let a refused innocent in for good.
+        assertEquals(Boolean.TRUE, store.allowAccount("M5"));
+        assertEquals(AltGuardPolicy.Reason.TRUSTED, join(store, "M5", "100.64.0.2", policy).getReason());
+        assertAdmitted(join(store, "M5", "10.9.0.5", policy));
+    }
+
+    @Test
+    void historyIsFollowedForThreeAddressHops() throws Exception {
+        Map<Integer, AltGuardPolicy.Action> actions = new HashMap<>();
+        actions.put(2, AltGuardPolicy.Action.WARN);
+        actions.put(10, AltGuardPolicy.Action.DENY);
+        AltGuardPolicy wide = new AltGuardPolicy(true, 30, actions, null, 0, false, false);
+        RegistrationSecurityStore store = store("hops.db");
+        // A chain A(.1) B(.1 .2) C(.2 .3) D(.3 .4) E(.4 .5): each account shares one address with the next.
+        String[][] chain = {{"A", "1"}, {"B", "1"}, {"B", "2"}, {"C", "2"}, {"C", "3"}, {"D", "3"}, {"D", "4"},
+                {"E", "4"}, {"E", "5"}};
+        for (String[] step : chain) {
+            assertAdmitted(join(store, step[0], "10.0.0." + step[1], wide));
+        }
+        // A new account on .5 reaches E (hop 1), D (hop 2) and C (hop 3), not B or A.
+        AltGuardPolicy.View far = store.evaluateAltNetwork("10.0.0.5", "F", wide);
+        assertEquals(3, far.getKnownCount());
+        assertFalse(far.isTruncated());
+        // E starts from both of its addresses (.4 and .5 are hop 1), so it reaches D, C and B.
+        assertEquals(3, store.evaluateAltNetwork("10.0.0.5", "E", wide).getKnownCount());
+    }
+
+    @Test
+    void forgetRemovesTrust() throws Exception {
+        RegistrationSecurityStore store = store("forget.db");
+        join(store, "A", "10.0.0.1", policy);
+        join(store, "B", "10.0.0.1", policy);
+        join(store, "C", "10.0.0.1", policy);
+        assertEquals(Boolean.TRUE, store.allowAccount("D"));
+        assertEquals(Boolean.TRUE, store.forgetAccount("D"));
+        assertRefused(join(store, "D", "10.0.0.1", policy), AltGuardPolicy.Reason.NEW_ACCOUNT_OVER_LIMIT);
+        // Forgetting one of the three frees its place.
+        assertEquals(Boolean.TRUE, store.forgetAccount("C"));
+        assertAdmitted(join(store, "D", "10.0.0.1", policy));
     }
 
     private RegistrationSecurityStore initializedStore(DataSource source) throws Exception {

@@ -29,6 +29,26 @@ public final class AltGuardPolicy {
     private final Set<String> exemptAccounts;
     private final int sharedIpThreshold;
     private final boolean monitor;
+    private final boolean banEnabled;
+    private final int limit;
+
+    /** Why an account was let in or refused; shown to staff and in monitor logs. */
+    public enum Reason {
+        /** The guard is disabled. */
+        DISABLED,
+        /** The account is within the limit of its network. */
+        WITHIN_LIMIT,
+        /** The account is trusted (existing before the upgrade, recorded while the guard was off, or allowed by
+         * staff): never refused. */
+        TRUSTED,
+        /** An account the plugin has never admitted, in a network that is already at the limit. */
+        NEW_ACCOUNT_OVER_LIMIT,
+        /** A known account whose login would join another account history, and which is not among the oldest
+         * accounts (up to the limit) of the combined history. */
+        MERGE_OVER_LIMIT,
+        /** A known account that is not among the oldest accounts (up to the limit) of its network. */
+        RANK_OVER_LIMIT
+    }
 
     public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
             Collection<String> exemptAccounts) {
@@ -36,9 +56,9 @@ public final class AltGuardPolicy {
     }
 
     /**
-     * @param sharedIpThreshold an address used by at least this many distinct accounts within the window is
-     *                          treated as shared (carrier-grade NAT, cafe, VPN) and ignored for ranking; 0 disables,
-     *                          values are clamped to 2..256 (the per-address read limit)
+     * @param sharedIpThreshold an address used by at least this many admitted accounts within the window is
+     *                          treated as shared (carrier-grade NAT, cafe, VPN) and ignored for ranking; 0 selects
+     *                          the default, values are clamped to 2..256 (the per-address read limit)
      */
     public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
             Collection<String> exemptAccounts, int sharedIpThreshold) {
@@ -51,7 +71,16 @@ public final class AltGuardPolicy {
      */
     public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
             Collection<String> exemptAccounts, int sharedIpThreshold, boolean monitor) {
+        this(enabled, windowDays, actions, exemptAccounts, sharedIpThreshold, monitor, true);
+    }
+
+    /**
+     * @param banEnabled when false a configured BAN acts as DENY: the account is refused, nobody is banned
+     */
+    public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
+            Collection<String> exemptAccounts, int sharedIpThreshold, boolean monitor, boolean banEnabled) {
         this.enabled = enabled;
+        this.banEnabled = banEnabled;
         this.monitor = monitor;
         this.sharedIpThreshold = sharedIpThreshold <= 0 ? 0 : Math.max(2, Math.min(256, sharedIpThreshold));
         this.windowDays = Math.max(1, Math.min(365, windowDays));
@@ -64,6 +93,14 @@ public final class AltGuardPolicy {
             }
         }
         this.actions = Collections.unmodifiableNavigableMap(copy);
+        int firstRefusing = Integer.MAX_VALUE;
+        for (Map.Entry<Integer, Action> entry : copy.entrySet()) {
+            if (!entry.getValue().records()) {
+                firstRefusing = entry.getKey();
+                break;
+            }
+        }
+        this.limit = firstRefusing == Integer.MAX_VALUE ? Integer.MAX_VALUE : firstRefusing - 1;
         Set<String> exemptions = new HashSet<>();
         if (exemptAccounts != null) {
             for (String name : exemptAccounts) {
@@ -94,22 +131,60 @@ public final class AltGuardPolicy {
 
     public Action actionFor(int rank) {
         Map.Entry<Integer, Action> entry = enabled ? actions.floorEntry(rank) : null;
-        return entry == null ? Action.NONE : entry.getValue();
+        Action action = entry == null ? Action.NONE : entry.getValue();
+        return action == Action.BAN && !banEnabled ? Action.DENY : action;
     }
 
     /**
-     * Action for an evaluated account. Accounts the plugin already knows (recorded earlier, including everything
-     * recorded before the guard was enabled) are never refused, kicked or banned: their action is capped at the
-     * highest recording action (NONE, WARN or TITLE) configured at or below their rank. Only accounts the plugin
-     * has never seen can be refused.
+     * Number of accounts a network may hold: one less than the first rank with a refusing action (DENY, KICK or
+     * BAN), or {@link Integer#MAX_VALUE} when no rank refuses.
      */
+    public int getLimit() { return limit; }
+
     public Action actionFor(View view) {
-        Action action = actionFor(view.getRank());
-        if (!view.isKnown() || action.records()) {
-            return action;
+        return judge(view).getAction();
+    }
+
+    /**
+     * Decides an evaluated login. Ranks follow registration time among the admitted accounts of the network; a
+     * login from a new address is ranked in the history that address would join.
+     * <ol>
+     * <li>Trusted accounts (existing before the upgrade, recorded while the guard was off, or allowed by staff)
+     * are never refused; they get at most the highest warning configured at or below their rank.</li>
+     * <li>An account the plugin has never admitted is refused when its network already holds the limit, so it
+     * can never push an admitted account out.</li>
+     * <li>A known account is let in only while it is among the oldest accounts (up to the limit) of its network,
+     * including a history its login would join. Opening an account on a new address and then logging in with an
+     * older one from there therefore locks the newest account, not the older ones.</li>
+     * </ol>
+     * Refusing a known account is always DENY: only a never admitted account can be kicked or banned. A refused
+     * login is never recorded, so it cannot change anyone's rank.
+     */
+    public Verdict judge(View view) {
+        if (!enabled) {
+            return new Verdict(Action.NONE, true, Reason.DISABLED);
         }
+        int rank = view.getRank();
+        if (view.isTrusted()) {
+            return new Verdict(cappedAction(rank), true, Reason.TRUSTED);
+        }
+        if (!view.isKnown()) {
+            if (view.getKnownCount() + 1 > limit) {
+                Action action = actionFor(Math.max(rank, limit + 1));
+                return new Verdict(action.records() ? actionFor(limit + 1) : action, false,
+                        Reason.NEW_ACCOUNT_OVER_LIMIT);
+            }
+            return new Verdict(actionFor(rank), true, Reason.WITHIN_LIMIT);
+        }
+        if (rank > limit) {
+            return new Verdict(Action.DENY, false, view.isMerge() ? Reason.MERGE_OVER_LIMIT : Reason.RANK_OVER_LIMIT);
+        }
+        return new Verdict(actionFor(rank), true, Reason.WITHIN_LIMIT);
+    }
+
+    private Action cappedAction(int rank) {
         Action capped = Action.NONE;
-        for (Action candidate : actions.headMap(view.getRank(), true).values()) {
+        for (Action candidate : actions.headMap(rank, true).values()) {
             if (candidate.records()) {
                 capped = candidate;
             }
@@ -118,6 +193,22 @@ public final class AltGuardPolicy {
     }
 
     public int getSharedIpThreshold() { return sharedIpThreshold; }
+
+    /** Shared address threshold used when none is configured (0). */
+    public static final int DEFAULT_SHARED_IP_THRESHOLD = 8;
+
+    /**
+     * The shared address threshold actually applied: the configured one, or {@value #DEFAULT_SHARED_IP_THRESHOLD}
+     * when 0, and never at or below the limit, so one person can never make their own address "shared" with
+     * accounts the guard admitted. It cannot be turned off: without it, one carrier NAT address would join the
+     * histories of unrelated players.
+     */
+    public int getEffectiveSharedIpThreshold() {
+        int base = sharedIpThreshold == 0 ? DEFAULT_SHARED_IP_THRESHOLD : sharedIpThreshold;
+        return limit == Integer.MAX_VALUE ? base : Math.max(base, Math.min(256, limit + 1));
+    }
+
+    public boolean isBanEnabled() { return banEnabled; }
 
     public boolean isMonitor() { return monitor; }
 
@@ -167,12 +258,28 @@ public final class AltGuardPolicy {
         private final boolean truncated;
         private final boolean known;
         private final boolean sharedIp;
+        private final boolean trusted;
+        private final boolean merge;
+        private final int knownCount;
         public View(List<String> orderedAccounts, Map<String, String> displayNames, boolean member,
                 int rank, boolean truncated) {
             this(orderedAccounts, displayNames, member, rank, truncated, false, false);
         }
         public View(List<String> orderedAccounts, Map<String, String> displayNames, boolean member,
                 int rank, boolean truncated, boolean known, boolean sharedIp) {
+            this(orderedAccounts, displayNames, member, rank, truncated, known, sharedIp, false, false,
+                    Math.max(0, rank - 1));
+        }
+        /**
+         * @param knownCount admitted accounts in the evaluated network, not counting the evaluated account
+         * @param merge      the login would link an address that joins admitted accounts from another history
+         */
+        public View(List<String> orderedAccounts, Map<String, String> displayNames, boolean member,
+                int rank, boolean truncated, boolean known, boolean sharedIp, boolean trusted, boolean merge,
+                int knownCount) {
+            this.trusted = trusted;
+            this.merge = merge;
+            this.knownCount = knownCount;
             this.known = known;
             this.sharedIp = sharedIp;
             this.orderedAccounts = Collections.unmodifiableList(new ArrayList<>(orderedAccounts));
@@ -186,10 +293,28 @@ public final class AltGuardPolicy {
         public boolean isMember() { return member; }
         public int getRank() { return rank; }
         public boolean isTruncated() { return truncated; }
-        /** The account was recorded before this evaluation: it can be warned, never refused. */
+        /** The account was admitted before this evaluation. */
         public boolean isKnown() { return known; }
+        /** The account is trusted: it can be warned, never refused. */
+        public boolean isTrusted() { return trusted; }
+        public boolean isMerge() { return merge; }
+        public int getKnownCount() { return knownCount; }
         /** The current address was treated as shared and ignored for ranking. */
         public boolean isSharedIp() { return sharedIp; }
+    }
+
+    public static final class Verdict {
+        private final Action action;
+        private final boolean record;
+        private final Reason reason;
+
+        Verdict(Action action, boolean record, Reason reason) {
+            this.action = action; this.record = record; this.reason = reason;
+        }
+        public Action getAction() { return action; }
+        /** Whether the login is admitted and recorded (false for every refusal). */
+        public boolean isRecord() { return record; }
+        public Reason getReason() { return reason; }
     }
 
     public static final class Admission {
@@ -197,14 +322,21 @@ public final class AltGuardPolicy {
         private final View view;
         private final boolean recorded;
         private final boolean error;
+        private final Reason reason;
 
-        private Admission(Action action, View view, boolean recorded, boolean error) {
+        private Admission(Action action, View view, boolean recorded, boolean error, Reason reason) {
             this.action = action; this.view = view; this.recorded = recorded; this.error = error;
+            this.reason = reason;
         }
         public static Admission decided(Action action, View view, boolean recorded) {
-            return new Admission(action, view, recorded, false);
+            return new Admission(action, view, recorded, false, null);
         }
-        public static Admission error() { return new Admission(Action.NONE, null, false, true); }
+        public static Admission decided(Verdict verdict, View view, boolean recorded) {
+            return new Admission(verdict.getAction(), view, recorded, false, verdict.getReason());
+        }
+        public static Admission error() { return new Admission(Action.NONE, null, false, true, null); }
+        /** The reason of the decision, or null when it was not judged (guard off, exempt or error). */
+        public Reason getReason() { return reason; }
         public Action getAction() { return action; }
         public View getView() { return view; }
         public boolean isRecorded() { return recorded; }

@@ -108,8 +108,8 @@ public class tr extends Language {
             private String unbanned = "&aYasak kaldırıldı.";
             private String notBanned = "&cAktif bir yasak bulunamadı.";
             private String staffUsage = "&eKullanım: /leaderosauth altguard <check|allow|forget> <oyuncu>";
-            private String staffCheck = "&e{player}&7: sıra &f{rank}&7 / &f{size}&7, bilinen: &f{known}&7, paylaşılan adres: &f{shared}&7, işlem: &f{action}&7. Ağ: &f{network}";
-            private String staffAllowed = "&a{player} artık bilinen hesap: koruma uyarabilir ama asla engellemez.";
+            private String staffCheck = "&e{player}&7: sıra &f{rank}&7 / &f{size}&7, bilinen: &f{known}&7, güvenilir: &f{trusted}&7, paylaşılan adres: &f{shared}&7, işlem: &f{action}&7 (&f{reason}&7). Ağ: &f{network}";
+            private String staffAllowed = "&a{player} artık güvenilir hesap: koruma uyarabilir ama asla engellemez.";
             private String staffForgotten = "&a{player} koruma kayıtlarından silindi. Sonraki girişi yeni hesap sayılır.";
             private String staffUnknown = "&c{player} için koruma kaydı yok.";
             private String staffError = "&cKoruma veritabanına ulaşılamıyor.";

@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -201,9 +202,17 @@ public final class RegistrationSecurityStore {
         }
     }
 
-    /** Records every successfully authenticated identity, independently of alt notifications. */
+    /**
+     * Records an authenticated login while the alt guard is not enforcing (disabled): the account is admitted and
+     * trusted, so turning the guard on later never refuses an account that already played.
+     */
     public boolean recordAuthenticatedAccount(String uuid, String playerName, String rawIp) {
-        return record(uuid, playerName, rawIp, true);
+        return record(uuid, playerName, rawIp, true, true);
+    }
+
+    /** Records an authenticated login of an exempt account: admitted, but not trusted. */
+    public boolean recordExemptAccount(String uuid, String playerName, String rawIp) {
+        return record(uuid, playerName, rawIp, true, false);
     }
 
     /**
@@ -211,10 +220,10 @@ public final class RegistrationSecurityStore {
      * when it finishes authentication, so registering can never turn a new account into a known one.
      */
     public boolean recordRegisteredAccount(String uuid, String playerName, String rawIp) {
-        return record(uuid, playerName, rawIp, false);
+        return record(uuid, playerName, rawIp, false, false);
     }
 
-    private boolean record(String uuid, String playerName, String rawIp, boolean admit) {
+    private boolean record(String uuid, String playerName, String rawIp, boolean admit, boolean trust) {
         try {
             String accountKey = normalizeAccount(playerName);
             String ip = IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength);
@@ -226,6 +235,9 @@ public final class RegistrationSecurityStore {
                     upsertLink(connection, ip, accountKey, now);
                     if (admit) {
                         markAdmitted(connection, accountKey, now);
+                    }
+                    if (trust) {
+                        markTrusted(connection, accountKey, now);
                     }
                     connection.commit();
                     return true;
@@ -261,7 +273,8 @@ public final class RegistrationSecurityStore {
     }
 
     public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, AltGuardPolicy policy) {
-        return evaluateAltNetwork(rawIp, playerName, policy.cutoffMillis(now()), policy.getSharedIpThreshold());
+        return evaluateAltNetwork(rawIp, playerName, policy.cutoffMillis(now()),
+                policy.getEffectiveSharedIpThreshold());
     }
 
     public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, long cutoffMillis,
@@ -280,8 +293,13 @@ public final class RegistrationSecurityStore {
         try {
             String account = normalizeAccount(playerName);
             String ip = IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength);
-            if (!policy.isEnabled() || policy.isExempt(playerName)) {
+            if (!policy.isEnabled()) {
                 return recordAuthenticatedAccount(uuid, playerName, rawIp)
+                        ? AltGuardPolicy.Admission.decided(AltGuardPolicy.Action.NONE, null, true)
+                        : AltGuardPolicy.Admission.error();
+            }
+            if (policy.isExempt(playerName)) {
+                return recordExemptAccount(uuid, playerName, rawIp)
                         ? AltGuardPolicy.Admission.decided(AltGuardPolicy.Action.NONE, null, true)
                         : AltGuardPolicy.Admission.error();
             }
@@ -291,11 +309,13 @@ public final class RegistrationSecurityStore {
                     long time = now();
                     deleteExpiredReservations(connection, time);
                     AltGuardPolicy.View view = computeView(connection, ip, account, policy.cutoffMillis(time),
-                            policy.getSharedIpThreshold());
-                    AltGuardPolicy.Action action = policy.actionFor(view);
-                    if (!action.records()) {
+                            policy.getEffectiveSharedIpThreshold());
+                    AltGuardPolicy.Verdict verdict = policy.judge(view);
+                    if (!verdict.getAction().records() || !verdict.isRecord()) {
+                        // Refused: nothing is written, so a refusal can never change anyone's rank, and refused
+                        // attempts can never make an address count as shared.
                         rollback(connection);
-                        return AltGuardPolicy.Admission.decided(action, view, false);
+                        return AltGuardPolicy.Admission.decided(verdict, view, false);
                     }
                     upsertAccount(connection, account, uuid, safeDisplayName(playerName), time);
                     upsertLink(connection, ip, account, time);
@@ -306,7 +326,7 @@ public final class RegistrationSecurityStore {
                         statement.executeUpdate();
                     }
                     connection.commit();
-                    return AltGuardPolicy.Admission.decided(action, view, true);
+                    return AltGuardPolicy.Admission.decided(verdict, view, true);
                 } catch (SQLException | RuntimeException exception) {
                     rollback(connection);
                     throw exception;
@@ -318,116 +338,272 @@ public final class RegistrationSecurityStore {
         }
     }
 
+    private static final int MAX_NETWORK_ACCOUNTS = 256;
+    private static final int MAX_NETWORK_ADDRESSES = 512;
+    /** Address hops followed from the account (its own addresses and the current one are hop 1). */
+    private static final int MAX_ADDRESS_HOPS = 3;
+    private static final int ROW_LIMIT = 4096;
+    private static final int IN_CHUNK = 200;
+
+    /**
+     * Evaluates a login of {@code account} from {@code ip}.
+     * <p>
+     * The network is the connected history of admitted accounts within the window: starting from the account's
+     * own addresses, every admitted account seen on an address is added, then every address of those accounts,
+     * up to three address hops and at most 256 accounts and 512 addresses. Each hop costs a few batched queries.
+     * Accounts that were never admitted (refused registrations) are neither counted nor followed, and a shared
+     * address (linked to at least {@code sharedThreshold} admitted accounts) is skipped. The current address is
+     * always explored, even when the address cap was reached.
+     * When the current address is not part of that history yet, it is explored last: admitted accounts found
+     * only through it mean the login would merge two histories.
+     * <p>
+     * Ranks follow registration time among admitted accounts. An account that is not admitted is ranked after
+     * all of them; for it, pending registrations on the current address count as well.
+     */
     private AltGuardPolicy.View computeView(Connection connection, String ip, String account, long cutoff,
             int sharedThreshold) throws SQLException {
-        Set<String> members = new HashSet<>();
-        Set<String> ips = new LinkedHashSet<>();
+        Graph graph = new Graph(connection, cutoff, sharedThreshold > 0 ? sharedThreshold : Integer.MAX_VALUE);
+        boolean known = isAdmitted(connection, account);
+        boolean trusted = known && isTrusted(connection, account);
+        graph.visitedAccounts.add(account);
+        Map<String, List<String>> own = graph.addressesOf(Collections.singletonList(account));
+        List<String> ownIps = own.getOrDefault(account, Collections.emptyList());
+        boolean member = !ownIps.isEmpty();
+        graph.walk(ownIps);
+        boolean merge = false;
+        if (!graph.visitedIps.contains(ip)) {
+            int before = graph.known.size();
+            graph.reserve(ip);
+            graph.walk(Collections.singletonList(ip));
+            merge = graph.known.size() > before;
+        }
+        boolean sharedIp = graph.sharedIps.contains(ip);
+
         Map<String, Long> times = new HashMap<>();
         Map<String, String> names = new HashMap<>();
-        boolean[] truncated = {false};
-        String accountsSql = "SELECT account_key FROM {prefix}registration_links_v2 "
-                + "WHERE ipaddr = ? AND last_seen >= ? LIMIT 256";
-        // Hop 1: accounts seen on the current address. A shared address (carrier-grade NAT, cafe, VPN) is
-        // ignored: its accounts belong to unrelated people and must not rank a newcomer.
-        List<String> direct = readAccounts(connection, accountsSql, ip, cutoff, truncated);
-        boolean sharedIp = isShared(direct, sharedThreshold);
-        if (!sharedIp) {
-            members.addAll(direct);
-        }
-        try (PreparedStatement statement = connection.prepareStatement(sql(
-                "SELECT ipaddr FROM {prefix}registration_links_v2 "
-                        + "WHERE account_key = ? AND last_seen >= ? LIMIT 256"))) {
-            statement.setString(1, account);
-            statement.setLong(2, cutoff);
-            try (ResultSet result = statement.executeQuery()) {
-                int count = 0;
-                while (result.next()) { ips.add(result.getString(1)); count++; }
-                truncated[0] |= count == 256;
-            }
-        }
-        // Hop 2: accounts on the account's own recent addresses (defeats address rotation), shared ones skipped.
-        for (String otherIp : ips) {
-            if (otherIp.equals(ip)) { continue; }
-            List<String> others = readAccounts(connection, accountsSql, otherIp, cutoff, truncated);
-            if (isShared(others, sharedThreshold)) { continue; }
-            for (String other : others) {
-                if (members.size() >= 1024) { truncated[0] = true; break; }
-                members.add(other);
-            }
-            if (members.size() >= 1024) { break; }
-        }
-        if (!sharedIp) {
+        Set<String> members = new LinkedHashSet<>(graph.known);
+        if (!known && !sharedIp) {
+            // Pending registrations on this address hold their place against other new accounts.
             try (PreparedStatement statement = connection.prepareStatement(sql(
                     "SELECT account_key, display_name, created_at FROM {prefix}registration_reservations_v2 "
                             + "WHERE ipaddr = ? AND expires_at >= ? LIMIT 256"))) {
                 statement.setString(1, ip);
                 statement.setLong(2, now());
                 try (ResultSet result = statement.executeQuery()) {
-                    int count = 0;
                     while (result.next()) {
                         String key = result.getString(1);
-                        members.add(key);
-                        names.put(key, result.getString(2));
-                        times.put(key, result.getLong(3));
-                        count++;
+                        if (!key.equals(account) && members.add(key)) {
+                            names.put(key, result.getString(2));
+                            times.put(key, result.getLong(3));
+                        }
                     }
-                    truncated[0] |= count == 256;
                 }
             }
         }
-        boolean member = members.contains(account);
-        boolean known = isAdmitted(connection, account);
-        boolean recorded = false;
-        try (PreparedStatement statement = connection.prepareStatement(sql(
-                "SELECT display_name, registered_at FROM {prefix}registration_accounts_v2 WHERE account_key = ?"))) {
-            statement.setString(1, account);
-            try (ResultSet result = statement.executeQuery()) {
-                if (result.next()) {
-                    recorded = true;
-                    members.add(account);
-                    names.put(account, result.getString(1));
-                    times.put(account, result.getLong(2));
-                }
-            }
-            for (String key : members) {
-                if (key.equals(account) && recorded) { continue; }
-                statement.setString(1, key);
+        List<String> lookups = new ArrayList<>(members);
+        lookups.add(account);
+        for (List<String> chunk : chunks(lookups)) {
+            try (PreparedStatement statement = connection.prepareStatement(sql(
+                    "SELECT account_key, display_name, registered_at FROM {prefix}registration_accounts_v2 "
+                            + "WHERE account_key IN (" + placeholders(chunk.size()) + ")"))) {
+                bind(statement, chunk, 1);
                 try (ResultSet result = statement.executeQuery()) {
-                    if (result.next()) {
-                        names.put(key, result.getString(1));
-                        times.put(key, result.getLong(2));
+                    while (result.next()) {
+                        names.put(result.getString(1), result.getString(2));
+                        times.put(result.getString(1), result.getLong(3));
                     }
                 }
-                if (!names.containsKey(key)) { names.put(key, key); }
             }
+        }
+        for (String key : lookups) {
+            names.putIfAbsent(key, key);
         }
         List<String> ordered = new ArrayList<>(members);
+        if (known) {
+            ordered.add(account);
+        }
         ordered.sort((left, right) -> {
             int comparison = Long.compare(times.getOrDefault(left, Long.MAX_VALUE),
                     times.getOrDefault(right, Long.MAX_VALUE));
             return comparison != 0 ? comparison : left.compareTo(right);
         });
-        int index = ordered.indexOf(account);
-        return new AltGuardPolicy.View(ordered, names, member,
-                index >= 0 ? index + 1 : ordered.size() + 1, truncated[0], known, sharedIp);
+        if (!known) {
+            ordered.add(account);
+        }
+        int rank = ordered.indexOf(account) + 1;
+        return new AltGuardPolicy.View(ordered, names, member, rank, graph.truncated, known, sharedIp, trusted,
+                merge, members.size());
     }
 
-    private List<String> readAccounts(Connection connection, String accountsSql, String ip, long cutoff,
-            boolean[] truncated) throws SQLException {
-        List<String> accounts = new ArrayList<>();
-        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
-            statement.setString(1, ip);
-            statement.setLong(2, cutoff);
-            try (ResultSet result = statement.executeQuery()) {
-                while (result.next()) { accounts.add(result.getString(1)); }
+    private static List<List<String>> chunks(List<String> values) {
+        List<List<String>> chunks = new ArrayList<>();
+        for (int i = 0; i < values.size(); i += IN_CHUNK) {
+            chunks.add(values.subList(i, Math.min(values.size(), i + IN_CHUNK)));
+        }
+        return chunks;
+    }
+
+    private static String placeholders(int count) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            builder.append(i == 0 ? "?" : ", ?");
+        }
+        return builder.toString();
+    }
+
+    private static int bind(PreparedStatement statement, List<String> values, int first) throws SQLException {
+        int index = first;
+        for (String value : values) {
+            statement.setString(index++, value);
+        }
+        return index;
+    }
+
+    /** Bounded breadth-first walk, one hop at a time, over admitted accounts and their addresses. */
+    private final class Graph {
+        private final Connection connection;
+        private final long cutoff;
+        private final int sharedThreshold;
+        private final Set<String> visitedIps = new HashSet<>();
+        private final Set<String> visitedAccounts = new HashSet<>();
+        private final Set<String> sharedIps = new HashSet<>();
+        private final Set<String> known = new LinkedHashSet<>();
+        private boolean truncated;
+        private String reserved;
+
+        private Graph(Connection connection, long cutoff, int sharedThreshold) {
+            this.connection = connection;
+            this.cutoff = cutoff;
+            this.sharedThreshold = sharedThreshold;
+        }
+
+        /** Lets the current address in past the address cap, so a full history can never hide a merge. */
+        private void reserve(String address) {
+            reserved = address;
+        }
+
+        /** Walks from the given addresses (hop 1) through addresses not visited yet. */
+        private void walk(List<String> start) throws SQLException {
+            List<String> frontier = admit(start);
+            for (int hop = 1; !frontier.isEmpty(); hop++) {
+                List<String> found = new ArrayList<>();
+                Map<String, List<String>> accounts = accountsOn(frontier);
+                for (String address : frontier) {
+                    if (sharedIps.contains(address)) {
+                        continue;
+                    }
+                    for (String other : accounts.getOrDefault(address, Collections.emptyList())) {
+                        if (!visitedAccounts.add(other)) {
+                            continue;
+                        }
+                        if (known.size() >= MAX_NETWORK_ACCOUNTS) {
+                            truncated = true;
+                            return;
+                        }
+                        known.add(other);
+                        found.add(other);
+                    }
+                }
+                if (hop >= MAX_ADDRESS_HOPS || found.isEmpty()) {
+                    return;
+                }
+                List<String> next = new ArrayList<>();
+                for (List<String> addresses : addressesOf(found).values()) {
+                    next.addAll(addresses);
+                }
+                frontier = admit(next);
             }
         }
-        truncated[0] |= accounts.size() == 256;
-        return accounts;
-    }
 
-    private static boolean isShared(List<String> accounts, int threshold) {
-        return threshold > 0 && accounts.size() >= threshold;
+        private List<String> admit(List<String> addresses) {
+            List<String> fresh = new ArrayList<>();
+            for (String address : addresses) {
+                if (visitedIps.contains(address)) {
+                    continue;
+                }
+                if (visitedIps.size() >= MAX_NETWORK_ADDRESSES && !address.equals(reserved)) {
+                    truncated = true;
+                    continue;
+                }
+                visitedIps.add(address);
+                fresh.add(address);
+            }
+            return fresh;
+        }
+
+        /**
+         * Admitted accounts per address. An address linked to at least {@code sharedThreshold} admitted accounts
+         * is marked shared: carrier-grade NAT, cafe or VPN, not one person's history. Shared addresses are
+         * counted with GROUP BY and never read row by row.
+         */
+        private Map<String, List<String>> accountsOn(List<String> addresses) throws SQLException {
+            List<String> candidates = new ArrayList<>();
+            for (List<String> chunk : chunks(addresses)) {
+                Set<String> crowded = new HashSet<>();
+                try (PreparedStatement statement = connection.prepareStatement(sql(
+                        "SELECT l.ipaddr FROM {prefix}registration_links_v2 l "
+                                + "JOIN {prefix}alt_guard_admitted_v1 a ON a.account_key = l.account_key "
+                                + "WHERE l.ipaddr IN (" + placeholders(chunk.size()) + ") AND l.last_seen >= ? "
+                                + "GROUP BY l.ipaddr HAVING COUNT(*) >= ?"))) {
+                    int index = bind(statement, chunk, 1);
+                    statement.setLong(index++, cutoff);
+                    statement.setInt(index, sharedThreshold);
+                    try (ResultSet result = statement.executeQuery()) {
+                        while (result.next()) {
+                            crowded.add(result.getString(1));
+                        }
+                    }
+                }
+                for (String address : chunk) {
+                    if (crowded.contains(address)) {
+                        sharedIps.add(address);
+                    } else {
+                        candidates.add(address);
+                    }
+                }
+            }
+            Map<String, List<String>> accounts = new HashMap<>();
+            for (List<String> chunk : chunks(candidates)) {
+                try (PreparedStatement statement = connection.prepareStatement(sql(
+                        "SELECT l.ipaddr, l.account_key FROM {prefix}registration_links_v2 l "
+                                + "JOIN {prefix}alt_guard_admitted_v1 a ON a.account_key = l.account_key "
+                                + "WHERE l.ipaddr IN (" + placeholders(chunk.size()) + ") AND l.last_seen >= ?"))) {
+                    int index = bind(statement, chunk, 1);
+                    statement.setLong(index, cutoff);
+                    try (ResultSet result = statement.executeQuery()) {
+                        while (result.next()) {
+                            accounts.computeIfAbsent(result.getString(1), key -> new ArrayList<>())
+                                    .add(result.getString(2));
+                        }
+                    }
+                }
+            }
+            return accounts;
+        }
+
+        /** Addresses per account inside the window (at most {@value #ROW_LIMIT} rows per batch). */
+        private Map<String, List<String>> addressesOf(List<String> accounts) throws SQLException {
+            Map<String, List<String>> addresses = new LinkedHashMap<>();
+            for (List<String> chunk : chunks(accounts)) {
+                try (PreparedStatement statement = connection.prepareStatement(sql(
+                        "SELECT account_key, ipaddr FROM {prefix}registration_links_v2 "
+                                + "WHERE account_key IN (" + placeholders(chunk.size()) + ") AND last_seen >= ? "
+                                + "ORDER BY last_seen DESC LIMIT " + ROW_LIMIT))) {
+                    int index = bind(statement, chunk, 1);
+                    statement.setLong(index, cutoff);
+                    int rows = 0;
+                    try (ResultSet result = statement.executeQuery()) {
+                        while (result.next()) {
+                            addresses.computeIfAbsent(result.getString(1), key -> new ArrayList<>())
+                                    .add(result.getString(2));
+                            rows++;
+                        }
+                    }
+                    truncated |= rows == ROW_LIMIT;
+                }
+            }
+            return addresses;
+        }
     }
 
     /**
@@ -442,7 +618,7 @@ public final class RegistrationSecurityStore {
                 beginLockedTransaction(connection);
                 int removed = 0;
                 for (String table : new String[]{"registration_accounts_v2", "registration_links_v2",
-                        "registration_reservations_v2", "alt_guard_admitted_v1"}) {
+                        "registration_reservations_v2", "alt_guard_admitted_v1", "alt_guard_trusted_v1"}) {
                     try (PreparedStatement statement = connection.prepareStatement(sql(
                             "DELETE FROM {prefix}" + table + " WHERE account_key = ?"))) {
                         statement.setString(1, account);
@@ -477,7 +653,8 @@ public final class RegistrationSecurityStore {
                     if (result.next()) { ip = result.getString(1); }
                 }
             }
-            return computeView(connection, ip, account, policy.cutoffMillis(now()), policy.getSharedIpThreshold());
+            return computeView(connection, ip, account, policy.cutoffMillis(now()),
+                    policy.getEffectiveSharedIpThreshold());
         } catch (SQLException | RuntimeException exception) {
             report("Could not inspect alt guard account", exception);
             return null;
@@ -485,8 +662,8 @@ public final class RegistrationSecurityStore {
     }
 
     /**
-     * Marks an account as admitted by staff: it is treated as a known account from now on (it can be warned,
-     * never refused or banned by the alt guard).
+     * Marks an account as admitted and trusted (staff decision, or a login while the guard is off and no address
+     * history is kept): from now on it can be warned, never refused or banned by the alt guard.
      * @return true on success, null on a database error
      */
     public Boolean allowAccount(String playerName) {
@@ -495,6 +672,7 @@ public final class RegistrationSecurityStore {
             try {
                 beginLockedTransaction(connection);
                 markAdmitted(connection, account, now());
+                markTrusted(connection, account, now());
                 connection.commit();
                 return true;
             } catch (SQLException | RuntimeException exception) {
@@ -514,6 +692,26 @@ public final class RegistrationSecurityStore {
             try (ResultSet result = statement.executeQuery()) {
                 return result.next();
             }
+        }
+    }
+
+    private boolean isTrusted(Connection connection, String account) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql(
+                "SELECT 1 FROM {prefix}alt_guard_trusted_v1 WHERE account_key = ?"))) {
+            statement.setString(1, account);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        }
+    }
+
+    private void markTrusted(Connection connection, String account, long time) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql((dialect == Dialect.SQLITE
+                ? "INSERT OR IGNORE INTO" : "INSERT IGNORE INTO")
+                + " {prefix}alt_guard_trusted_v1 (account_key, trusted_at) VALUES (?, ?)"))) {
+            statement.setString(1, account);
+            statement.setLong(2, time);
+            statement.executeUpdate();
         }
     }
 
@@ -544,6 +742,14 @@ public final class RegistrationSecurityStore {
                         + " SELECT account_key, registered_at FROM {prefix}registration_accounts_v2");
                 insertMetadata(connection, "alt_guard_admitted_seeded", Long.toString(now()));
             }
+            if (!metadataExists(connection, "alt_guard_trusted_seeded")) {
+                // 1.3.2 upgrade: every account admitted so far keeps the 1.3.1 promise (never refused). Only
+                // accounts admitted from now on are held to the network limit.
+                execute(connection, (dialect == Dialect.SQLITE ? "INSERT OR IGNORE INTO" : "INSERT IGNORE INTO")
+                        + " {prefix}alt_guard_trusted_v1 (account_key, trusted_at)"
+                        + " SELECT account_key, admitted_at FROM {prefix}alt_guard_admitted_v1");
+                insertMetadata(connection, "alt_guard_trusted_seeded", Long.toString(now()));
+            }
             connection.commit();
         } catch (SQLException | RuntimeException exception) {
             rollback(connection);
@@ -554,6 +760,8 @@ public final class RegistrationSecurityStore {
     }
 
     private void createSchema(Connection connection) throws SQLException {
+        execute(connection, withMysqlEngine("CREATE TABLE IF NOT EXISTS {prefix}alt_guard_trusted_v1 ("
+                + "account_key VARCHAR(64) PRIMARY KEY NOT NULL, trusted_at BIGINT NOT NULL)"));
         execute(connection, withMysqlEngine("CREATE TABLE IF NOT EXISTS {prefix}alt_guard_admitted_v1 ("
                 + "account_key VARCHAR(64) PRIMARY KEY NOT NULL, admitted_at BIGINT NOT NULL)"));
         execute(connection, withMysqlEngine("CREATE TABLE IF NOT EXISTS {prefix}registration_accounts_v2 ("

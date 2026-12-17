@@ -121,6 +121,11 @@ public abstract class Database {
                 && registrationSecurityStore.recordAuthenticatedAccount(uuid, playerName, ip);
     }
 
+    public boolean recordExemptAccount(String uuid, String playerName, String ip) {
+        return registrationSecurityStore != null
+                && registrationSecurityStore.recordExemptAccount(uuid, playerName, ip);
+    }
+
     public AltGuardPolicy.View evaluateAltNetwork(String ip, String name, AltGuardPolicy policy) {
         return registrationSecurityStore == null ? null : registrationSecurityStore.evaluateAltNetwork(ip, name, policy);
     }

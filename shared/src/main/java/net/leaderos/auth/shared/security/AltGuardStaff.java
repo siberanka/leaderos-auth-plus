@@ -24,12 +24,15 @@ public final class AltGuardStaff {
             names.add(view.getDisplayNames().getOrDefault(key, key));
         }
         int size = Math.max(view.getOrderedAccounts().size(), view.getRank());
+        AltGuardPolicy.Verdict verdict = policy.judge(view);
         return template.replace("{player}", player)
+                .replace("{trusted}", Boolean.toString(view.isTrusted()))
+                .replace("{reason}", verdict.getReason().name())
                 .replace("{rank}", Integer.toString(view.getRank()))
                 .replace("{size}", Integer.toString(size))
                 .replace("{known}", Boolean.toString(view.isKnown()))
                 .replace("{shared}", Boolean.toString(view.isSharedIp()))
-                .replace("{action}", policy.actionFor(view).name())
+                .replace("{action}", verdict.getAction().name())
                 .replace("{network}", names.isEmpty() ? "-" : String.join(", ", names));
     }
 }

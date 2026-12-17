@@ -119,7 +119,7 @@ public class AltAccountManager {
             if (plugin.getDatabase() == null) {
                 admission = AltGuardPolicy.Admission.error();
             } else if (exempt) {
-                admission = plugin.getDatabase().recordAuthenticatedAccount(uuid, name, ip)
+                admission = plugin.getDatabase().recordExemptAccount(uuid, name, ip)
                         ? AltGuardPolicy.Admission.decided(AltGuardPolicy.Action.NONE, null, true)
                         : AltGuardPolicy.Admission.error();
             } else {
@@ -135,10 +135,13 @@ public class AltAccountManager {
             }
             AltGuardPolicy.Action action = admission.getAction();
             if (!action.records() && policy.isMonitor()) {
-                // DENY was already logged at login; log only what happens after authentication.
-                if (action != AltGuardPolicy.Action.DENY) {
+                // A DENY was normally logged at login already; a merge can also appear here when the network
+                    // changed between login and authentication.
+                if (action != AltGuardPolicy.Action.DENY
+                        || admission.getReason() == AltGuardPolicy.Reason.MERGE_OVER_LIMIT) {
                     plugin.getLogger().info("Alt guard (monitor): " + player.getUsername() + " would be " + action
-                            + (admission.getView() == null ? "" : " (rank " + admission.getView().getRank() + ")") + ".");
+                            + (admission.getView() == null ? "" : " (rank " + admission.getView().getRank() + ", "
+                                + admission.getReason() + ")") + ".");
                 }
                 onAllowed.run();
                 return;
@@ -179,7 +182,8 @@ public class AltAccountManager {
         if (!policy.isEnabled() || policy.isExempt(name)) {
             return true;
         }
-        // Only accounts the plugin has never seen can be refused here; known accounts are decided after login.
+        // Every DENY (new account at the limit, merge or rank over the limit) is refused here, before the player
+        // can register. KICK and BAN wait for authentication, so nobody is punished by typing a name.
         AltGuardPolicy.View view = plugin.getDatabase().evaluateAltNetwork(ip, name, policy);
         if (view == null) {
             plugin.getLogger().warn("Alt guard: pre-login evaluation failed.");
@@ -188,10 +192,11 @@ public class AltAccountManager {
         if (view.isTruncated()) {
             plugin.getLogger().warn("Alt guard: network evaluation reached its row limit.");
         }
-        if (policy.actionFor(view) == AltGuardPolicy.Action.DENY) {
+        AltGuardPolicy.Verdict verdict = policy.judge(view);
+        if (verdict.getAction() == AltGuardPolicy.Action.DENY) {
             if (policy.isMonitor()) {
                 plugin.getLogger().info("Alt guard (monitor): " + name + " would be refused at login (rank "
-                        + view.getRank() + ").");
+                        + view.getRank() + ", " + verdict.getReason() + ").");
                 return true;
             }
             deny.accept(ChatUtil.color(plugin.getLangFile().getMessages().getAltGuard().getDenied()));

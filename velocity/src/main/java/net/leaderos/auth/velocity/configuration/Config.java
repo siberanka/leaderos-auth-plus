@@ -332,11 +332,14 @@ public class Config extends OkaeriConfig {
                         private boolean enabled = false;
                         @Comment("Number of days of network history to consider")
                         private int windowDays = 30;
-                        @Comment("Action for each account rank")
+                        @Comment({"Action for each account rank (NONE, WARN, TITLE, DENY, KICK or BAN). The first refusing rank sets the",
+                                        "limit: with '4': DENY a player keeps at most 3 accounts. Accounts that existed before 1.3.2, or that",
+                                        "logged in while the guard was disabled, are trusted and only warned. A new account, or a login that",
+                                        "would merge account histories, is let in only while it is among the oldest accounts up to the limit"})
                         private Map<String, String> actions = defaultActions();
-                        @Comment({"Addresses used by at least this many accounts within the window are treated as shared",
-                                        "(mobile carrier NAT, cafe, VPN) and ignored when ranking. 0 disables, maximum 256"})
-                        private int sharedIpThreshold = 0;
+                        @Comment({"Addresses used by at least this many admitted accounts within the window are treated as shared",
+                                        "(mobile carrier NAT, cafe, VPN) and ignored. 0 means the default (8); maximum 256; never below limit + 1"})
+                        private int sharedIpThreshold = 8;
                         @Comment({"ENFORCE applies the actions. MONITOR never refuses, kicks or bans: accounts that would be",
                                         "are let in (not recorded) and logged to the console, to tune the limits first. Existing bans stay"})
                         private String mode = "ENFORCE";
@@ -356,12 +359,16 @@ public class Config extends OkaeriConfig {
                         public AltGuardPolicy toPolicy() {
                                 return new AltGuardPolicy(enabled, windowDays,
                                                 AltGuardPolicy.parseActions(actions), exemptAccounts, sharedIpThreshold,
-                                                "MONITOR".equalsIgnoreCase(mode == null ? "" : mode.trim()));
+                                                "MONITOR".equalsIgnoreCase(mode == null ? "" : mode.trim()),
+                                                ban != null && ban.isEnabled());
                         }
 
                         @Getter
                         @Setter
                         public static class Ban extends OkaeriConfig {
+                                @Comment({"Allow BAN actions. When false (default) a BAN rank only refuses the account, like DENY.",
+                                                "Bans are only ever given to never admitted accounts after they authenticate"})
+                                private boolean enabled = false;
                                 @Comment("Provider: AUTO, AUTH, LITEBANS or COMMAND")
                                 private String provider = "AUTO";
                                 @Comment("Duration: permanent or a number followed by m, h or d")
