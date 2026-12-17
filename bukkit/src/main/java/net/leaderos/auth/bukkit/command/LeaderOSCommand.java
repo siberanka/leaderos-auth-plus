@@ -10,6 +10,8 @@ import net.leaderos.auth.bukkit.helpers.ChatUtil;
 import net.leaderos.auth.bukkit.helpers.LocationUtil;
 import net.leaderos.auth.shared.Shared;
 import net.leaderos.auth.shared.helpers.Placeholder;
+import net.leaderos.auth.shared.security.AltGuardPolicy;
+import net.leaderos.auth.shared.security.AltGuardStaff;
 import net.leaderos.auth.shared.security.BedrockLinkStore;
 import net.leaderos.auth.shared.helpers.UrlUtil;
 import org.bukkit.command.CommandSender;
@@ -70,6 +72,48 @@ public class LeaderOSCommand extends BaseCommand {
             plugin.getFoliaLib().getScheduler().runNextTick((nextTask) -> {
                 ChatUtil.sendMessage(sender, message);
             });
+        });
+    }
+
+    /**
+     * Staff tools for the alt guard: check shows how an account is ranked, allow makes an account known (it can
+     * be warned but never refused), forget removes an account's records so its next login counts as new.
+     */
+    @Permission("leaderos.auth.altguard.admin")
+    @SubCommand("altguard")
+    public void altGuardCommand(CommandSender sender, String action, String target) {
+        Bukkit plugin = Bukkit.getInstance();
+        net.leaderos.auth.bukkit.configuration.Language.Messages.AltGuard messages =
+                plugin.getLangFile().getMessages().getAltGuard();
+        String mode = action == null ? "" : action.toLowerCase(java.util.Locale.ROOT);
+        if (!AltGuardStaff.isValidName(target)
+                || !(mode.equals("check") || mode.equals("allow") || mode.equals("forget"))) {
+            ChatUtil.sendMessage(sender, messages.getStaffUsage());
+            return;
+        }
+        AltGuardPolicy policy = plugin.getConfigFile().getSettings().getAltGuard().toPolicy();
+        plugin.getFoliaLib().getScheduler().runAsync((task) -> {
+            String message;
+            if (plugin.getDatabase() == null) {
+                message = messages.getStaffError();
+            } else if (mode.equals("check")) {
+                AltGuardPolicy.View view = plugin.getDatabase().inspectAltAccount(target, policy);
+                message = view == null ? messages.getStaffError()
+                        : !view.isKnown() && view.getOrderedAccounts().isEmpty()
+                        ? messages.getStaffUnknown().replace("{player}", target)
+                        : AltGuardStaff.formatCheck(messages.getStaffCheck(), target, view, policy);
+            } else if (mode.equals("allow")) {
+                Boolean done = plugin.getDatabase().allowAltAccount(target);
+                message = done == null ? messages.getStaffError() : messages.getStaffAllowed().replace("{player}", target);
+            } else {
+                Boolean removed = plugin.getDatabase().forgetAltAccount(target);
+                message = removed == null ? messages.getStaffError()
+                        : (removed ? messages.getStaffForgotten() : messages.getStaffUnknown()).replace("{player}", target);
+            }
+            if (!mode.equals("check")) {
+                plugin.getLogger().info("Alt guard: " + sender.getName() + " used " + mode + " on " + target + ".");
+            }
+            plugin.getFoliaLib().getScheduler().runNextTick((nextTask) -> ChatUtil.sendMessage(sender, message));
         });
     }
 

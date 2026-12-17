@@ -152,6 +152,15 @@ public class AltAccountManager {
                     return;
                 }
                 AltGuardPolicy.Action action = admission.getAction();
+                if (!action.records() && policy.isMonitor()) {
+                    // DENY was already logged at login; log only what happens after authentication.
+                    if (action != AltGuardPolicy.Action.DENY) {
+                        plugin.getLogger().info("Alt guard (monitor): " + name + " would be " + action
+                                + (admission.getView() == null ? "" : " (rank " + admission.getView().getRank() + ")") + ".");
+                    }
+                    onAllowed.run();
+                    return;
+                }
                 if (action == AltGuardPolicy.Action.DENY || action == AltGuardPolicy.Action.KICK) {
                     player.kickPlayer(ChatUtil.color(plugin.getLangFile().getMessages().getAltGuard().getDenied()));
                     return;
@@ -189,8 +198,8 @@ public class AltAccountManager {
         if (!policy.isEnabled() || policy.isExempt(name)) {
             return null;
         }
-        AltGuardPolicy.View view = plugin.getDatabase().evaluateAltNetwork(ip, name,
-                policy.cutoffMillis(System.currentTimeMillis()));
+        // Only accounts the plugin has never seen can be refused here; known accounts are decided after login.
+        AltGuardPolicy.View view = plugin.getDatabase().evaluateAltNetwork(ip, name, policy);
         if (view == null) {
             plugin.getLogger().warning("Alt guard: pre-login evaluation failed.");
             return null;
@@ -198,7 +207,12 @@ public class AltAccountManager {
         if (view.isTruncated()) {
             plugin.getLogger().warning("Alt guard: network evaluation reached its row limit.");
         }
-        if (policy.actionFor(view.getRank()) == AltGuardPolicy.Action.DENY) {
+        if (policy.actionFor(view) == AltGuardPolicy.Action.DENY) {
+            if (policy.isMonitor()) {
+                plugin.getLogger().info("Alt guard (monitor): " + name + " would be refused at login (rank "
+                        + view.getRank() + ").");
+                return null;
+            }
             return ChatUtil.color(plugin.getLangFile().getMessages().getAltGuard().getDenied());
         }
         return null;
@@ -266,7 +280,7 @@ public class AltAccountManager {
             return false;
         }
         if (token == null) {
-            return plugin.getDatabase().recordAuthenticatedAccount(
+            return plugin.getDatabase().recordRegisteredAccount(
                     uuid.toString(), name, ip);
         }
         return plugin.getDatabase().commitRegistration(token,

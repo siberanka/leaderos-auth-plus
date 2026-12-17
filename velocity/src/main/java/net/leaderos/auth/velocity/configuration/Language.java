@@ -187,6 +187,12 @@ public class Language extends OkaeriConfig {
                         private String banScreen = "&cBanned: {reason}\nUntil: {until}";
                         private String unbanned = "&aThe ban was removed.";
                         private String notBanned = "&cNo active ban was found.";
+                        private String staffUsage = "&eUsage: /leaderosauth altguard <check|allow|forget> <player>";
+                        private String staffCheck = "&e{player}&7: rank &f{rank}&7 of &f{size}&7, known: &f{known}&7, shared address: &f{shared}&7, action: &f{action}&7. Network: &f{network}";
+                        private String staffAllowed = "&a{player} is now a known account: the alt guard can warn it but never refuse it.";
+                        private String staffForgotten = "&a{player} was removed from the alt guard records. Its next login counts as a new account.";
+                        private String staffUnknown = "&c{player} has no alt guard records.";
+                        private String staffError = "&cThe alt guard database is unavailable.";
                 }
 
                 @Getter

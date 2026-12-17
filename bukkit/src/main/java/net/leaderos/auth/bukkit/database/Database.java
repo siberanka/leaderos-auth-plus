@@ -121,8 +121,27 @@ public abstract class Database {
                 && registrationSecurityStore.recordAuthenticatedAccount(uuid, playerName, ip);
     }
 
-    public AltGuardPolicy.View evaluateAltNetwork(String ip, String name, long cutoff) {
-        return registrationSecurityStore == null ? null : registrationSecurityStore.evaluateAltNetwork(ip, name, cutoff);
+    public AltGuardPolicy.View evaluateAltNetwork(String ip, String name, AltGuardPolicy policy) {
+        return registrationSecurityStore == null ? null : registrationSecurityStore.evaluateAltNetwork(ip, name, policy);
+    }
+
+    public boolean recordRegisteredAccount(String uuid, String playerName, String ip) {
+        return registrationSecurityStore != null
+                && registrationSecurityStore.recordRegisteredAccount(uuid, playerName, ip);
+    }
+
+    public AltGuardPolicy.View inspectAltAccount(String name, AltGuardPolicy policy) {
+        return registrationSecurityStore == null ? null : registrationSecurityStore.inspectAccount(name, policy);
+    }
+
+    /** @return true on success, null database error or store unavailable */
+    public Boolean allowAltAccount(String name) {
+        return registrationSecurityStore == null ? null : registrationSecurityStore.allowAccount(name);
+    }
+
+    /** @return true removed, false unknown account, null database error or store unavailable */
+    public Boolean forgetAltAccount(String name) {
+        return registrationSecurityStore == null ? null : registrationSecurityStore.forgetAccount(name);
     }
 
     public AltGuardPolicy.Admission admitAuthenticated(String uuid, String name, String ip, AltGuardPolicy policy) {

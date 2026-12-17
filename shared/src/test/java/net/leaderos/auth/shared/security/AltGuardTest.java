@@ -229,6 +229,113 @@ class AltGuardTest {
         assertEquals(200, AltGuardPolicy.sanitizeReason(new String(chars)).length());
     }
 
+    private AltGuardPolicy sharedPolicy(int threshold) {
+        Map<Integer, AltGuardPolicy.Action> actions = new HashMap<>();
+        actions.put(2, AltGuardPolicy.Action.WARN);
+        actions.put(3, AltGuardPolicy.Action.TITLE);
+        actions.put(4, AltGuardPolicy.Action.DENY);
+        return new AltGuardPolicy(true, 30, actions, Collections.emptyList(), threshold);
+    }
+
+    @Test
+    void knownAccountsAreNeverRefused() throws Exception {
+        RegistrationSecurityStore store = store("known.db");
+        for (String name : new String[]{"A", "B", "C", "D", "E"}) {
+            record(store, name, "10.0.0.1");
+        }
+        AltGuardPolicy.View view = view(store, "E");
+        assertTrue(view.isKnown());
+        assertEquals(5, view.getRank());
+        AltGuardPolicy.Admission denied = admit(store, "E", policy);
+        assertEquals(AltGuardPolicy.Action.TITLE, denied.getAction());
+        assertTrue(denied.isRecorded());
+        AltGuardPolicy.Admission banned = admit(store, "E", policy(true, AltGuardPolicy.Action.BAN, Collections.emptyList()));
+        assertEquals(AltGuardPolicy.Action.TITLE, banned.getAction());
+        Map<Integer, AltGuardPolicy.Action> onlyBan = new HashMap<>();
+        onlyBan.put(4, AltGuardPolicy.Action.BAN);
+        assertEquals(AltGuardPolicy.Action.NONE,
+                admit(store, "E", new AltGuardPolicy(true, 30, onlyBan, Collections.emptyList())).getAction());
+        assertEquals(AltGuardPolicy.Action.DENY, admit(store, "F", policy).getAction());
+    }
+
+    @Test
+    void registrationDoesNotMakeAnAccountKnown() throws Exception {
+        RegistrationSecurityStore store = store("registered.db");
+        record(store, "A", "10.0.0.1");
+        record(store, "B", "10.0.0.1");
+        record(store, "C", "10.0.0.1");
+        assertTrue(store.recordRegisteredAccount(uuid(), "D", "10.0.0.1"));
+        AltGuardPolicy.View view = view(store, "D");
+        assertFalse(view.isKnown());
+        assertEquals(4, view.getRank());
+        AltGuardPolicy.Admission result = admit(store, "D", policy);
+        assertEquals(AltGuardPolicy.Action.DENY, result.getAction());
+        assertFalse(result.isRecorded());
+        assertFalse(view(store, "D").isKnown());
+    }
+
+    @Test
+    void upgradeTreatsExistingAccountsAsKnown() throws Exception {
+        DataSource source = dataSource("upgrade.db");
+        RegistrationSecurityStore first = initializedStore(source);
+        first.setClock(clock::get);
+        for (String name : new String[]{"A", "B", "C", "D"}) {
+            assertTrue(first.recordRegisteredAccount(uuid(), name, "10.0.0.1"));
+            clock.addAndGet(1000);
+        }
+        try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("DELETE FROM test_registration_meta_v2 WHERE meta_key = 'alt_guard_admitted_seeded'");
+        }
+        RegistrationSecurityStore upgraded = initializedStore(source);
+        upgraded.setClock(clock::get);
+        assertEquals(AltGuardPolicy.Action.TITLE, admit(upgraded, "D", policy).getAction());
+        assertEquals(AltGuardPolicy.Action.DENY, admit(upgraded, "E", policy).getAction());
+        // Seeding runs once: a later registration is not admitted by a restart.
+        assertTrue(upgraded.recordRegisteredAccount(uuid(), "F", "10.0.0.1"));
+        RegistrationSecurityStore restarted = initializedStore(source);
+        restarted.setClock(clock::get);
+        assertFalse(restarted.evaluateAltNetwork("10.0.0.1", "F", policy).isKnown());
+    }
+
+    @Test
+    void sharedAddressesAreIgnored() throws Exception {
+        RegistrationSecurityStore store = store("shared.db");
+        record(store, "A", "10.0.0.1");
+        record(store, "B", "10.0.0.1");
+        record(store, "C", "10.0.0.1");
+        AltGuardPolicy shared = sharedPolicy(3);
+        AltGuardPolicy.View view = store.evaluateAltNetwork("10.0.0.1", "D", shared);
+        assertTrue(view.isSharedIp());
+        assertEquals(1, view.getRank());
+        assertEquals(AltGuardPolicy.Action.NONE, admit(store, "D", shared).getAction());
+        assertEquals(AltGuardPolicy.Action.DENY, admit(store, "E", sharedPolicy(0)).getAction());
+        // Second hop: a shared address of the account's own history is skipped as well.
+        record(store, "P", "10.0.0.9");
+        record(store, "Q", "10.0.0.9");
+        assertTrue(store.recordAuthenticatedAccount(uuid(), "Q", "10.0.0.1"));
+        assertEquals(2, store.evaluateAltNetwork("10.0.0.9", "Q", shared).getRank());
+    }
+
+    @Test
+    void staffAllowAndForget() throws Exception {
+        RegistrationSecurityStore store = store("staff.db");
+        record(store, "A", "10.0.0.1");
+        record(store, "B", "10.0.0.1");
+        record(store, "C", "10.0.0.1");
+        assertEquals(Boolean.TRUE, store.allowAccount("D"));
+        assertEquals(AltGuardPolicy.Action.TITLE, admit(store, "D", policy).getAction());
+        assertEquals(Boolean.TRUE, store.forgetAccount("b"));
+        assertEquals(Boolean.FALSE, store.forgetAccount("nobody"));
+        assertEquals(2, view(store, "C").getRank());
+        AltGuardPolicy.View inspected = store.inspectAccount("C", policy);
+        assertTrue(inspected.isKnown());
+        assertEquals(2, inspected.getRank());
+        assertEquals(AltGuardPolicy.Action.WARN, policy.actionFor(inspected));
+        assertTrue(AltGuardStaff.formatCheck("{player} {rank}/{size} {action} {network}", "C", inspected, policy)
+                .startsWith("C 2/3 WARN A, C"));
+        assertTrue(new AltGuardPolicy(true, 30, null, null, 0, true).isMonitor());
+    }
+
     private RegistrationSecurityStore initializedStore(DataSource source) throws Exception {
         createLegacySchema(source);
         RegistrationSecurityStore store = new RegistrationSecurityStore(source, "test_",

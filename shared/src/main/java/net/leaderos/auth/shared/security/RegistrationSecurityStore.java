@@ -70,7 +70,9 @@ public final class RegistrationSecurityStore {
     public boolean initialize() {
         try (Connection connection = dataSource.getConnection()) {
             createSchema(connection);
-            return migrateLegacyData(connection);
+            boolean migrated = migrateLegacyData(connection);
+            seedAdmittedAccounts(connection);
+            return migrated;
         } catch (SQLException exception) {
             report("Could not initialize registration security schema", exception);
             return false;
@@ -198,6 +200,18 @@ public final class RegistrationSecurityStore {
 
     /** Records every successfully authenticated identity, independently of alt notifications. */
     public boolean recordAuthenticatedAccount(String uuid, String playerName, String rawIp) {
+        return record(uuid, playerName, rawIp, true);
+    }
+
+    /**
+     * Records a fresh registration without admitting it: the account still has to pass alt guard admission
+     * when it finishes authentication, so registering can never turn a new account into a known one.
+     */
+    public boolean recordRegisteredAccount(String uuid, String playerName, String rawIp) {
+        return record(uuid, playerName, rawIp, false);
+    }
+
+    private boolean record(String uuid, String playerName, String rawIp, boolean admit) {
         try {
             String accountKey = normalizeAccount(playerName);
             String ip = IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength);
@@ -207,6 +221,9 @@ public final class RegistrationSecurityStore {
                     long now = now();
                     upsertAccount(connection, accountKey, uuid, safeDisplayName(playerName), now);
                     upsertLink(connection, ip, accountKey, now);
+                    if (admit) {
+                        markAdmitted(connection, accountKey, now);
+                    }
                     connection.commit();
                     return true;
                 } catch (SQLException | RuntimeException exception) {
@@ -237,9 +254,18 @@ public final class RegistrationSecurityStore {
     }
 
     public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, long cutoffMillis) {
+        return evaluateAltNetwork(rawIp, playerName, cutoffMillis, 0);
+    }
+
+    public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, AltGuardPolicy policy) {
+        return evaluateAltNetwork(rawIp, playerName, policy.cutoffMillis(now()), policy.getSharedIpThreshold());
+    }
+
+    public AltGuardPolicy.View evaluateAltNetwork(String rawIp, String playerName, long cutoffMillis,
+            int sharedThreshold) {
         try (Connection connection = dataSource.getConnection()) {
             return computeView(connection, IpAddressNormalizer.normalize(rawIp, ipv6PrefixLength),
-                    normalizeAccount(playerName), cutoffMillis);
+                    normalizeAccount(playerName), cutoffMillis, sharedThreshold);
         } catch (SQLException | RuntimeException exception) {
             report("Could not evaluate registration security network", exception);
             return null;
@@ -261,14 +287,16 @@ public final class RegistrationSecurityStore {
                     beginLockedTransaction(connection);
                     long time = now();
                     deleteExpiredReservations(connection, time);
-                    AltGuardPolicy.View view = computeView(connection, ip, account, policy.cutoffMillis(time));
-                    AltGuardPolicy.Action action = policy.actionFor(view.getRank());
+                    AltGuardPolicy.View view = computeView(connection, ip, account, policy.cutoffMillis(time),
+                            policy.getSharedIpThreshold());
+                    AltGuardPolicy.Action action = policy.actionFor(view);
                     if (!action.records()) {
                         rollback(connection);
                         return AltGuardPolicy.Admission.decided(action, view, false);
                     }
                     upsertAccount(connection, account, uuid, safeDisplayName(playerName), time);
                     upsertLink(connection, ip, account, time);
+                    markAdmitted(connection, account, time);
                     try (PreparedStatement statement = connection.prepareStatement(sql(
                             "DELETE FROM {prefix}registration_reservations_v2 WHERE account_key = ?"))) {
                         statement.setString(1, account);
@@ -287,23 +315,21 @@ public final class RegistrationSecurityStore {
         }
     }
 
-    private AltGuardPolicy.View computeView(Connection connection, String ip, String account, long cutoff)
-            throws SQLException {
+    private AltGuardPolicy.View computeView(Connection connection, String ip, String account, long cutoff,
+            int sharedThreshold) throws SQLException {
         Set<String> members = new HashSet<>();
         Set<String> ips = new LinkedHashSet<>();
         Map<String, Long> times = new HashMap<>();
         Map<String, String> names = new HashMap<>();
-        boolean truncated = false;
+        boolean[] truncated = {false};
         String accountsSql = "SELECT account_key FROM {prefix}registration_links_v2 "
                 + "WHERE ipaddr = ? AND last_seen >= ? LIMIT 256";
-        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
-            statement.setString(1, ip);
-            statement.setLong(2, cutoff);
-            try (ResultSet result = statement.executeQuery()) {
-                int count = 0;
-                while (result.next()) { members.add(result.getString(1)); count++; }
-                truncated |= count == 256;
-            }
+        // Hop 1: accounts seen on the current address. A shared address (carrier-grade NAT, cafe, VPN) is
+        // ignored: its accounts belong to unrelated people and must not rank a newcomer.
+        List<String> direct = readAccounts(connection, accountsSql, ip, cutoff, truncated);
+        boolean sharedIp = isShared(direct, sharedThreshold);
+        if (!sharedIp) {
+            members.addAll(direct);
         }
         try (PreparedStatement statement = connection.prepareStatement(sql(
                 "SELECT ipaddr FROM {prefix}registration_links_v2 "
@@ -313,57 +339,55 @@ public final class RegistrationSecurityStore {
             try (ResultSet result = statement.executeQuery()) {
                 int count = 0;
                 while (result.next()) { ips.add(result.getString(1)); count++; }
-                truncated |= count == 256;
+                truncated[0] |= count == 256;
             }
         }
-        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
-            for (String otherIp : ips) {
-                if (otherIp.equals(ip)) { continue; }
-                statement.setString(1, otherIp);
-                statement.setLong(2, cutoff);
+        // Hop 2: accounts on the account's own recent addresses (defeats address rotation), shared ones skipped.
+        for (String otherIp : ips) {
+            if (otherIp.equals(ip)) { continue; }
+            List<String> others = readAccounts(connection, accountsSql, otherIp, cutoff, truncated);
+            if (isShared(others, sharedThreshold)) { continue; }
+            for (String other : others) {
+                if (members.size() >= 1024) { truncated[0] = true; break; }
+                members.add(other);
+            }
+            if (members.size() >= 1024) { break; }
+        }
+        if (!sharedIp) {
+            try (PreparedStatement statement = connection.prepareStatement(sql(
+                    "SELECT account_key, display_name, created_at FROM {prefix}registration_reservations_v2 "
+                            + "WHERE ipaddr = ? AND expires_at >= ? LIMIT 256"))) {
+                statement.setString(1, ip);
+                statement.setLong(2, now());
                 try (ResultSet result = statement.executeQuery()) {
                     int count = 0;
                     while (result.next()) {
+                        String key = result.getString(1);
+                        members.add(key);
+                        names.put(key, result.getString(2));
+                        times.put(key, result.getLong(3));
                         count++;
-                        if (members.size() < 1024) { members.add(result.getString(1)); }
-                        if (members.size() >= 1024) { truncated = true; break; }
                     }
-                    truncated |= count == 256;
+                    truncated[0] |= count == 256;
                 }
-                if (members.size() >= 1024) { break; }
-            }
-        }
-        try (PreparedStatement statement = connection.prepareStatement(sql(
-                "SELECT account_key, display_name, created_at FROM {prefix}registration_reservations_v2 "
-                        + "WHERE ipaddr = ? AND expires_at >= ? LIMIT 256"))) {
-            statement.setString(1, ip);
-            statement.setLong(2, now());
-            try (ResultSet result = statement.executeQuery()) {
-                int count = 0;
-                while (result.next()) {
-                    String key = result.getString(1);
-                    members.add(key);
-                    names.put(key, result.getString(2));
-                    times.put(key, result.getLong(3));
-                    count++;
-                }
-                truncated |= count == 256;
             }
         }
         boolean member = members.contains(account);
+        boolean known = isAdmitted(connection, account);
+        boolean recorded = false;
         try (PreparedStatement statement = connection.prepareStatement(sql(
                 "SELECT display_name, registered_at FROM {prefix}registration_accounts_v2 WHERE account_key = ?"))) {
-            if (!member) {
-                statement.setString(1, account);
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next()) {
-                        members.add(account);
-                        names.put(account, result.getString(1));
-                        times.put(account, result.getLong(2));
-                    }
+            statement.setString(1, account);
+            try (ResultSet result = statement.executeQuery()) {
+                if (result.next()) {
+                    recorded = true;
+                    members.add(account);
+                    names.put(account, result.getString(1));
+                    times.put(account, result.getLong(2));
                 }
             }
             for (String key : members) {
+                if (key.equals(account) && recorded) { continue; }
                 statement.setString(1, key);
                 try (ResultSet result = statement.executeQuery()) {
                     if (result.next()) {
@@ -382,10 +406,154 @@ public final class RegistrationSecurityStore {
         });
         int index = ordered.indexOf(account);
         return new AltGuardPolicy.View(ordered, names, member,
-                index >= 0 ? index + 1 : ordered.size() + 1, truncated);
+                index >= 0 ? index + 1 : ordered.size() + 1, truncated[0], known, sharedIp);
+    }
+
+    private List<String> readAccounts(Connection connection, String accountsSql, String ip, long cutoff,
+            boolean[] truncated) throws SQLException {
+        List<String> accounts = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(sql(accountsSql))) {
+            statement.setString(1, ip);
+            statement.setLong(2, cutoff);
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) { accounts.add(result.getString(1)); }
+            }
+        }
+        truncated[0] |= accounts.size() == 256;
+        return accounts;
+    }
+
+    private static boolean isShared(List<String> accounts, int threshold) {
+        return threshold > 0 && accounts.size() >= threshold;
+    }
+
+    /**
+     * Removes an account from the security records (account row, address links and reservations). Its next
+     * login is treated as a new account; the rest of its network re-ranks on their next evaluation.
+     * @return true if anything was removed, false if nothing matched, null on a database error
+     */
+    public Boolean forgetAccount(String playerName) {
+        String account = normalizeAccount(playerName);
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                beginLockedTransaction(connection);
+                int removed = 0;
+                for (String table : new String[]{"registration_accounts_v2", "registration_links_v2",
+                        "registration_reservations_v2", "alt_guard_admitted_v1"}) {
+                    try (PreparedStatement statement = connection.prepareStatement(sql(
+                            "DELETE FROM {prefix}" + table + " WHERE account_key = ?"))) {
+                        statement.setString(1, account);
+                        removed += statement.executeUpdate();
+                    }
+                }
+                connection.commit();
+                return removed > 0;
+            } catch (SQLException | RuntimeException exception) {
+                rollback(connection);
+                throw exception;
+            }
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not remove account from registration security", exception);
+            return null;
+        }
+    }
+
+    /**
+     * Staff inspection: evaluates an account from its most recent address (or with no address when it has none).
+     * @return the view, or null on a database error
+     */
+    public AltGuardPolicy.View inspectAccount(String playerName, AltGuardPolicy policy) {
+        String account = normalizeAccount(playerName);
+        try (Connection connection = dataSource.getConnection()) {
+            String ip = "";
+            try (PreparedStatement statement = connection.prepareStatement(sql(
+                    "SELECT ipaddr FROM {prefix}registration_links_v2 WHERE account_key = ? "
+                            + "ORDER BY last_seen DESC LIMIT 1"))) {
+                statement.setString(1, account);
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next()) { ip = result.getString(1); }
+                }
+            }
+            return computeView(connection, ip, account, policy.cutoffMillis(now()), policy.getSharedIpThreshold());
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not inspect alt guard account", exception);
+            return null;
+        }
+    }
+
+    /**
+     * Marks an account as admitted by staff: it is treated as a known account from now on (it can be warned,
+     * never refused or banned by the alt guard).
+     * @return true on success, null on a database error
+     */
+    public Boolean allowAccount(String playerName) {
+        String account = normalizeAccount(playerName);
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                beginLockedTransaction(connection);
+                markAdmitted(connection, account, now());
+                connection.commit();
+                return true;
+            } catch (SQLException | RuntimeException exception) {
+                rollback(connection);
+                throw exception;
+            }
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not mark account as admitted", exception);
+            return null;
+        }
+    }
+
+    private boolean isAdmitted(Connection connection, String account) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql(
+                "SELECT 1 FROM {prefix}alt_guard_admitted_v1 WHERE account_key = ?"))) {
+            statement.setString(1, account);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        }
+    }
+
+    private void markAdmitted(Connection connection, String account, long time) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql((dialect == Dialect.SQLITE
+                ? "INSERT OR IGNORE INTO" : "INSERT IGNORE INTO")
+                + " {prefix}alt_guard_admitted_v1 (account_key, admitted_at) VALUES (?, ?)"))) {
+            statement.setString(1, account);
+            statement.setLong(2, time);
+            statement.executeUpdate();
+        }
+    }
+
+    /**
+     * One-time upgrade step: every account recorded before admission tracking existed (1.3.0 and older,
+     * including accounts above any limit) is treated as already admitted, so enabling the alt guard never locks
+     * out an existing account.
+     */
+    private void seedAdmittedAccounts(Connection connection) throws SQLException {
+        if (metadataExists(connection, "alt_guard_admitted_seeded")) {
+            return;
+        }
+        boolean autoCommit = connection.getAutoCommit();
+        try {
+            beginLockedTransaction(connection);
+            if (!metadataExists(connection, "alt_guard_admitted_seeded")) {
+                execute(connection, (dialect == Dialect.SQLITE ? "INSERT OR IGNORE INTO" : "INSERT IGNORE INTO")
+                        + " {prefix}alt_guard_admitted_v1 (account_key, admitted_at)"
+                        + " SELECT account_key, registered_at FROM {prefix}registration_accounts_v2");
+                insertMetadata(connection, "alt_guard_admitted_seeded", Long.toString(now()));
+            }
+            connection.commit();
+        } catch (SQLException | RuntimeException exception) {
+            rollback(connection);
+            throw exception;
+        } finally {
+            connection.setAutoCommit(autoCommit);
+        }
     }
 
     private void createSchema(Connection connection) throws SQLException {
+        execute(connection, withMysqlEngine("CREATE TABLE IF NOT EXISTS {prefix}alt_guard_admitted_v1 ("
+                + "account_key VARCHAR(64) PRIMARY KEY NOT NULL, admitted_at BIGINT NOT NULL)"));
         execute(connection, withMysqlEngine("CREATE TABLE IF NOT EXISTS {prefix}registration_accounts_v2 ("
                 + "account_key VARCHAR(64) PRIMARY KEY NOT NULL, uuid VARCHAR(36), "
                 + "display_name VARCHAR(32) NOT NULL, registered_at BIGINT NOT NULL)"));

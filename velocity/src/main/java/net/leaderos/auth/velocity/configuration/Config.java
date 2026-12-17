@@ -334,6 +334,12 @@ public class Config extends OkaeriConfig {
                         private int windowDays = 30;
                         @Comment("Action for each account rank")
                         private Map<String, String> actions = defaultActions();
+                        @Comment({"Addresses used by at least this many accounts within the window are treated as shared",
+                                        "(mobile carrier NAT, cafe, VPN) and ignored when ranking. 0 disables"})
+                        private int sharedIpThreshold = 0;
+                        @Comment({"ENFORCE applies the actions. MONITOR never refuses, kicks or bans: accounts that would be",
+                                        "are let in (not recorded) and logged to the console, to tune the limits first"})
+                        private String mode = "ENFORCE";
                         @Comment("Account names exempt from admission checks")
                         private List<String> exemptAccounts = new ArrayList<>();
                         @Comment("Punishment provider settings")
@@ -349,7 +355,8 @@ public class Config extends OkaeriConfig {
 
                         public AltGuardPolicy toPolicy() {
                                 return new AltGuardPolicy(enabled, windowDays,
-                                                AltGuardPolicy.parseActions(actions), exemptAccounts);
+                                                AltGuardPolicy.parseActions(actions), exemptAccounts, sharedIpThreshold,
+                                                "MONITOR".equalsIgnoreCase(mode == null ? "" : mode.trim()));
                         }
 
                         @Getter

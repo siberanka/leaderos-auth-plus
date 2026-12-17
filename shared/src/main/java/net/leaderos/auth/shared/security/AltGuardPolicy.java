@@ -27,10 +27,32 @@ public final class AltGuardPolicy {
     private final int windowDays;
     private final NavigableMap<Integer, Action> actions;
     private final Set<String> exemptAccounts;
+    private final int sharedIpThreshold;
+    private final boolean monitor;
 
     public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
             Collection<String> exemptAccounts) {
+        this(enabled, windowDays, actions, exemptAccounts, 0);
+    }
+
+    /**
+     * @param sharedIpThreshold an address used by at least this many distinct accounts within the window is
+     *                          treated as shared (carrier-grade NAT, cafe, VPN) and ignored for ranking; 0 disables
+     */
+    public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
+            Collection<String> exemptAccounts, int sharedIpThreshold) {
+        this(enabled, windowDays, actions, exemptAccounts, sharedIpThreshold, false);
+    }
+
+    /**
+     * @param monitor when true nothing is refused, kicked or banned; accounts that would be are let in without
+     *                being recorded, and the platform logs them so the limits can be tuned before enforcing
+     */
+    public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
+            Collection<String> exemptAccounts, int sharedIpThreshold, boolean monitor) {
         this.enabled = enabled;
+        this.monitor = monitor;
+        this.sharedIpThreshold = sharedIpThreshold <= 0 ? 0 : Math.max(2, Math.min(1000, sharedIpThreshold));
         this.windowDays = Math.max(1, Math.min(365, windowDays));
         TreeMap<Integer, Action> copy = new TreeMap<>();
         if (actions != null) {
@@ -73,6 +95,30 @@ public final class AltGuardPolicy {
         Map.Entry<Integer, Action> entry = enabled ? actions.floorEntry(rank) : null;
         return entry == null ? Action.NONE : entry.getValue();
     }
+
+    /**
+     * Action for an evaluated account. Accounts the plugin already knows (recorded earlier, including everything
+     * recorded before the guard was enabled) are never refused, kicked or banned: their action is capped at the
+     * highest recording action (NONE, WARN or TITLE) configured at or below their rank. Only accounts the plugin
+     * has never seen can be refused.
+     */
+    public Action actionFor(View view) {
+        Action action = actionFor(view.getRank());
+        if (!view.isKnown() || action.records()) {
+            return action;
+        }
+        Action capped = Action.NONE;
+        for (Action candidate : actions.headMap(view.getRank(), true).values()) {
+            if (candidate.records()) {
+                capped = candidate;
+            }
+        }
+        return capped;
+    }
+
+    public int getSharedIpThreshold() { return sharedIpThreshold; }
+
+    public boolean isMonitor() { return monitor; }
 
     public boolean isExempt(String playerName) {
         return playerName != null && exemptAccounts.contains(playerName.trim().toLowerCase(Locale.ROOT));
@@ -118,9 +164,16 @@ public final class AltGuardPolicy {
         private final boolean member;
         private final int rank;
         private final boolean truncated;
-
+        private final boolean known;
+        private final boolean sharedIp;
         public View(List<String> orderedAccounts, Map<String, String> displayNames, boolean member,
                 int rank, boolean truncated) {
+            this(orderedAccounts, displayNames, member, rank, truncated, false, false);
+        }
+        public View(List<String> orderedAccounts, Map<String, String> displayNames, boolean member,
+                int rank, boolean truncated, boolean known, boolean sharedIp) {
+            this.known = known;
+            this.sharedIp = sharedIp;
             this.orderedAccounts = Collections.unmodifiableList(new ArrayList<>(orderedAccounts));
             this.displayNames = Collections.unmodifiableMap(new HashMap<>(displayNames));
             this.member = member;
@@ -132,6 +185,10 @@ public final class AltGuardPolicy {
         public boolean isMember() { return member; }
         public int getRank() { return rank; }
         public boolean isTruncated() { return truncated; }
+        /** The account was recorded before this evaluation: it can be warned, never refused. */
+        public boolean isKnown() { return known; }
+        /** The current address was treated as shared and ignored for ranking. */
+        public boolean isSharedIp() { return sharedIp; }
     }
 
     public static final class Admission {
