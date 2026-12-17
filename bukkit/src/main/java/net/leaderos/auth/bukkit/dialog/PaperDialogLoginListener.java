@@ -258,6 +258,8 @@ public final class PaperDialogLoginListener implements Listener {
                 String agent = UserAgentUtil.generateUserAgent(!plugin.getConfigFile().getSettings().isSession());
                 RegistrationDecision decision = plugin.getAltAccountManager().reserveRegistration(ip, name);
                 if (!decision.isAllowed()) {
+                    // Same generic text as /register: no account names, no limit value.
+                    connection.disconnect(component(registerLimitMessage()));
                     return;
                 }
                 String reservation = decision.getReservationToken();
@@ -285,7 +287,11 @@ public final class PaperDialogLoginListener implements Listener {
                         completed = true;
                         return;
                     }
-                    if (result.getError() == ErrorCode.REGISTER_LIMIT || result.getError() == ErrorCode.INVALID_USERNAME) {
+                    if (result.getError() == ErrorCode.REGISTER_LIMIT) {
+                        connection.disconnect(component(registerLimitMessage()));
+                        return;
+                    }
+                    if (result.getError() == ErrorCode.INVALID_USERNAME) {
                         return;
                     }
                     if (result.getError() == ErrorCode.USERNAME_ALREADY_EXIST) {
@@ -417,6 +423,12 @@ public final class PaperDialogLoginListener implements Listener {
             DialogLoginSupport.GUARD.markAuthenticated(uuid, connection, System.currentTimeMillis());
         }
         ChatUtil.sendConsoleInfo(name + " logged in with the pre-join dialog.");
+    }
+
+    private String registerLimitMessage() {
+        return ChatUtil.replacePlaceholders(plugin.getLangFile().getMessages().getRegister().getRegisterLimit(),
+                new Placeholder("{alts}", ""), new Placeholder("{max}", ""),
+                new Placeholder("{prefix}", plugin.getLangFile().getMessages().getPrefix()));
     }
 
     private Component component(String text) {
