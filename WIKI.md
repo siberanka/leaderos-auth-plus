@@ -2,7 +2,7 @@
 
 LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplarıyla giriş yapmasını, kayıt olmasını ve iki adımlı doğrulamayı (2FA) tamamlamasını sağlar. Bu belge kurulum, ağ yapıları, tüm yapılandırma anahtarları, güvenlik modeli ve sorun giderme için başvuru kaynağıdır.
 
-> Sürüm: **1.3.0-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
+> Sürüm: **1.3.1-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
 
 ---
 
@@ -211,12 +211,22 @@ Kayıt limiti mesajı ilişkili hesap adlarını veya limiti göstermez.
 
 #### Alt guard (yan hesap koruması)
 
-Varsayılan olarak kapalıdır. Etkinleştirmeden önce ortak bağlantı kullanan oyuncuları ve muafiyetleri değerlendirin; `alt-guard.enabled: true` ile açın. Son `window-days` günündeki IP ilişkilerinin oluşturduğu ağdaki hesaplar ilk görülme sırasına göre değerlendirilir. Yeni hesaplar eski hesapları yerinden etmez. Reddedilen hesaplar kaydedilmez veya duyurulmaz; oyuncular IP, hesap sayısı veya diğer hesapların adlarını görmez. Yasak yalnızca bu bağlantıda başarılı kimlik doğrulamasından sonra uygulanır. BungeeCord'da koruma proxy üzerinde değil, auth backend üzerinde çalışır.
+Varsayılan olarak kapalıdır. Etkinleştirmeden önce ortak bağlantı kullanan oyuncuları ve muafiyetleri değerlendirin; `alt-guard.enabled: true` ile açın. Son `window-days` günündeki IP ilişkilerinin oluşturduğu ağdaki hesaplar ilk görülme sırasına göre değerlendirilir. Yeni hesaplar eski hesapları yerinden etmez. Reddedilen hesaplar kaydedilmez veya duyurulmaz; oyuncular IP, hesap sayısı veya diğer hesapların adlarını görmez. Yasak yalnızca bu bağlantıda başarılı kimlik doğrulamasından sonra uygulanır.
+
+**Bilinen hesaplar korunur:** Eklentinin daha önce kaydettiği her hesap (1.3.1'e geçmeden önceki tüm hesaplar, koruma kapalıyken giriş yapanlar ve `allow` ile izin verilenler) hiçbir zaman reddedilmez, atılmaz veya yasaklanmaz; sırası limiti aşsa bile en fazla tanımlı uyarıyı (`WARN`/`TITLE`) alır. Yalnızca eklentinin hiç görmediği yeni hesaplar engellenir. Oyun içi veya pencereden kayıt olmak bir hesabı bilinen hesap yapmaz; kayıttan sonra hesap yine korumadan geçer.
+
+**Önerilen geçiş:** önce `mode: MONITOR` ile birkaç gün çalıştırın. Bu kipte kimse engellenmez; engellenecek hesaplar konsola `Alt guard (monitor): <oyuncu> would be ...` satırıyla yazılır ve kaydedilmez. Yanlış pozitif görmüyorsanız `ENFORCE`'a geçin.
+
+**Paylaşılan bağlantılar:** Mobil operatörler (CGNAT), kafeler ve VPN'ler aynı IP'yi birbirini tanımayan oyunculara verir. `shared-ip-threshold` 0'dan büyükse, pencere içinde en az bu kadar farklı hesabın kullandığı adresler sıralamada yok sayılır. Bu, yeni oyuncuların yanlışlıkla engellenmesini azaltır ama o adreslerdeki yan hesapları da serbest bırakır; bu yüzden varsayılan kapalıdır. Engellenen masum bir oyuncuya `/leaderosauth altguard allow <oyuncu>` ile izin verin.
+
+BungeeCord'da koruma proxy üzerinde değil, auth backend üzerinde çalışır.
 
 | Anahtar | Varsayılan | Açıklama |
 |---|---|---|
 | `alt-guard.enabled` | `false` | Korumayı açar |
-| `alt-guard.window-days` | `30` | Ağ geçmişi, gün (1–365) |
+| `alt-guard.mode` | `ENFORCE` | `ENFORCE` eylemleri uygular; `MONITOR` kimseyi engellemez, yalnızca loglar |
+| `alt-guard.window-days` | `30` | Ağ geçmişi, gün (1–365); bu süreden eski IP ilişkileri sıralamadan düşer |
+| `alt-guard.shared-ip-threshold` | `0` | Bu kadar hesabın kullandığı adres paylaşılan sayılır ve yok sayılır; `0` kapalı |
 | `alt-guard.actions` | `2: WARN`, `3: TITLE`, `4: DENY` | Hesap sırasına göre eylemler |
 | `alt-guard.exempt-accounts` | `[]` | Muaf hesap adları |
 | `alt-guard.ban.provider` | `AUTO` | `AUTO`, `AUTH`, `LITEBANS`, `ADVANCEDBAN` veya `COMMAND` |
@@ -324,6 +334,9 @@ Takma adlar yapılandırmadaki `*-commands` listelerinden gelir.
 | `/leaderosauth setspawn` | Bukkit | `leaderos.setspawn` | Auth spawn noktasını bulunduğunuz yer yapar |
 | `/leaderosauth unlinkbedrock <oyuncu>` | Bukkit, Velocity | `leaderos.bedrock.unlink` | Hesabın Xbox (XUID) bağını kaldırır |
 | `/leaderosauth unban <oyuncu>` | Bukkit, Velocity | `leaderos.auth.unban` | Eklentinin kendi yasak kaydını kaldırır |
+| `/leaderosauth altguard check <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabın sırasını, ağını, bilinen/paylaşılan durumunu ve uygulanacak eylemi gösterir |
+| `/leaderosauth altguard allow <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabı bilinen hesap yapar: uyarılabilir, asla engellenmez |
+| `/leaderosauth altguard forget <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabın koruma kayıtlarını siler; sonraki girişi yeni hesap sayılır, ağın geri kalanı yeniden sıralanır |
 | `/alt [oyuncu]` | Bukkit | `leaderos.auth.alt` | Bilinen yan hesapları listeler |
 | `/alt delete <oyuncu>` | Bukkit | `leaderos.auth.alt.delete` | Oyuncunun yan hesap kayıtlarını siler |
 
