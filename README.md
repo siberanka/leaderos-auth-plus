@@ -10,7 +10,7 @@
 
 **Minecraft sunucuları için LeaderOS panel kimlik doğrulama eklentisi.** **Bukkit/Spigot/Paper/Folia**, **BungeeCord** ve **Velocity** proxy sunucularını destekler.
 
-> **Sürüm:** 1.3.1-siberanka
+> **Sürüm:** 1.3.2-siberanka
 > **Yazarlar:** leaderos, efekurbann, siberanka
 
 > 📖 Ayrıntılı Türkçe belge: **[WIKI.md](WIKI.md)** — kurulum, tüm yapılandırma anahtarları, güvenlik modeli, sorun giderme.
@@ -56,7 +56,7 @@
 - **Tab-Complete Gizleme** — Giriş yapmamış oyunculara sadece auth komutları gösterilir, namespace'li komutlar da filtrelenir (Bukkit 1.13+, BungeeCord)
 - **Komut Cooldown** — Giriş yapmamış oyuncular için komut spam koruması (Bukkit, Velocity)
 - **Gelişmiş Yan Hesap Takibi** — Oyuncunun geçmişte kullandığı hesap–IP ilişkilerini tam ve geçişli bir grafik olarak izler; ilişkili ağlardaki çoklu hesap kullanımları loglanır ve Discord'a (Webhook) bildirilebilir
-- **Yan Hesap Koruması** — Varsayılan kapalıdır; son `window-days` günündeki IP ağına bağlı hesapları ilk görülme sırasıyla değerlendirir. Yeni hesaplar eskileri yerinden etmez; reddedilen hesaplar kaydedilmez veya duyurulmaz. Oyunculara IP, hesap sayısı veya diğer hesap adları gösterilmez. Yasak yalnızca başarılı kimlik doğrulamasından sonra uygulanır. Daha önce kaydedilmiş hesaplar (güncellemeden önceki tüm hesaplar dahil) hiçbir zaman reddedilmez veya yasaklanmaz, yalnızca uyarılır; yalnızca eklentinin hiç görmediği yeni hesaplar engellenir. `MONITOR` kipi kimseyi engellemeden kimlerin engelleneceğini loglar
+- **Yan Hesap Koruması** — Varsayılan kapalıdır. Son `window-days` gündeki IP geçmişiyle birbirine bağlanan hesaplar (üç adres adımına kadar) kayıt sırasına göre sıralanır; ilk reddeden sıra limiti belirler (`4: DENY` → en fazla 3 hesap). Ağ limitteyse yeni hesap girişte reddedilir. Farklı bir adreste açılan hesap, eski bir hesap o adrese girince geçmişler birleşir ve yalnızca en eski hesaplar (limite kadar) girebilir; yeni hesabın eski adrese geçip birleştirmesi de reddedilir. 1.3.2'den önce kaydedilmiş, koruma kapalıyken giriş yapmış veya yetkilinin izin verdiği hesaplar güvenilirdir: asla reddedilmez, yalnızca uyarılır. Reddedilen girişler kaydedilmez ve kimsenin sırasını değiştirmez; oyunculara IP, hesap sayısı veya diğer hesaplar gösterilmez. Yasak (`BAN`) varsayılan kapalıdır (`ban.enabled: false`, `BAN` sırası `DENY` gibi davranır) ve açılırsa yalnızca hiç kabul edilmemiş hesaba, kimlik doğrulamasından sonra uygulanır. Mobil operatör (CGNAT) adresleri `shared-ip-threshold` ile ayıklanır. `MONITOR` kipi kimseyi engellemeden kimlerin, hangi nedenle engelleneceğini loglar
   - Bukkit ve Velocity'de kullanılabilir; BungeeCord'da koruma auth backend üzerinde çalışır. Muafiyet için `exempt-accounts` veya `leaderos.auth.alt.exempt` kullanın
   - Kayıt limiti mesajı ilişkili hesap adlarını veya limit değerini göstermez
 - **Eylem Engelleme** — Giriş yapmamış oyuncular hareket edemez, sohbet edemez, etkileşimde bulunamaz, blok kırıp/koyamaz
@@ -95,9 +95,9 @@
 ### Kurulum
 
 1. Platformunuza uygun JAR dosyasını indirin:
-   - `leaderos-auth-bukkit-1.3.1-siberanka.jar` — Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.1-siberanka.jar` — BungeeCord
-   - `leaderos-auth-velocity-1.3.1-siberanka.jar` — Velocity (LimboAPI gerektirir)
+   - `leaderos-auth-bukkit-1.3.2-siberanka.jar` — Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.2-siberanka.jar` — BungeeCord
+   - `leaderos-auth-velocity-1.3.2-siberanka.jar` — Velocity (LimboAPI gerektirir)
 2. JAR dosyasını sunucunuzun `plugins/` dizinine yerleştirin
 3. Sunucuyu başlatarak yapılandırma dosyalarını oluşturun
 4. `config.yml` dosyasını LeaderOS panel URL'niz ve API anahtarınızla düzenleyin
@@ -173,7 +173,7 @@
 - **Tab-Complete Hiding** — Hides all commands from tab-completion except auth commands, including namespaced commands (Bukkit 1.13+, BungeeCord)
 - **Command Cooldown** — Rate-limiting for unauthenticated player commands to prevent API flooding (Bukkit, Velocity)
 - **Advanced Alt Account Tracking** — Tracks historical account–IP relationships as a complete transitive graph; linked-network activity is logged and can be forwarded to Discord via Webhooks
-- **Alt Guard** — Off by default; evaluates accounts linked through recent IP networks within `window-days`, ordered by first appearance. Newer accounts cannot displace older ones; refused accounts are neither recorded nor announced. Players never see IPs, account counts or other account names. Bans are applied only after successful authentication. Accounts recorded earlier (including every account from before the upgrade) are never refused or banned, only warned; only accounts the plugin has never seen can be stopped. `MONITOR` mode logs who would be refused without refusing anyone
+- **Alt Guard** — Off by default. Accounts connected through IP history within `window-days` (up to three address hops) are ranked by registration time; the first refusing rank sets the limit (`4: DENY` → at most 3 accounts). A new account is refused at login when its network holds the limit. When an account made on another address is joined by an older account, the histories merge and only the oldest accounts (up to the limit) can log in; a newer account cannot merge into an older history either. Accounts recorded before 1.3.2, accounts that logged in while the guard was off and accounts allowed by staff are trusted: never refused, only warned. Refused logins are never recorded and never change anyone's rank; players never see IPs, account counts or other account names. Bans are off by default (`ban.enabled: false`, a `BAN` rank acts as `DENY`); when enabled they only hit never admitted accounts, after authentication. Carrier NAT addresses are filtered with `shared-ip-threshold`. `MONITOR` mode logs who would be refused, and why, without refusing anyone
   - Available on Bukkit and Velocity; with BungeeCord the guard runs on the auth backend. Use `exempt-accounts` or `leaderos.auth.alt.exempt` for exemptions
   - The registration limit message does not show linked account names or the limit
 - **Action Blocking** — Unauthenticated players cannot move, chat, interact, break/place blocks, open inventories, or perform any action
@@ -212,9 +212,9 @@
 ### Installation
 
 1. Download the appropriate JAR for your platform:
-   - `leaderos-auth-bukkit-1.3.1-siberanka.jar` for Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.1-siberanka.jar` for BungeeCord
-   - `leaderos-auth-velocity-1.3.1-siberanka.jar` for Velocity (requires LimboAPI)
+   - `leaderos-auth-bukkit-1.3.2-siberanka.jar` for Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.2-siberanka.jar` for BungeeCord
+   - `leaderos-auth-velocity-1.3.2-siberanka.jar` for Velocity (requires LimboAPI)
 2. Place the JAR in your server's `plugins/` directory
 3. Start the server to generate config files
 4. Edit `config.yml` with your LeaderOS panel URL and API key
@@ -231,7 +231,7 @@
 | `/leaderosauth setspawn` | Set the auth spawn location |
 | `/leaderosauth unlinkbedrock <player>` | Removes the Bedrock (Xbox) login trust of an account (`leaderos.bedrock.unlink`; Bukkit and Velocity) |
 | `/leaderosauth unban <player>` | Removes the plugin's own ban (`leaderos.auth.unban`; Bukkit and Velocity) |
-| `/leaderosauth altguard <check\|allow\|forget> <player>` | Alt guard: show the ranking, make an account known (never refused) or remove its records (`leaderos.auth.altguard.admin`; Bukkit and Velocity) |
+| `/leaderosauth altguard <check\|allow\|forget> <player>` | Alt guard: show the ranking and the reason of the decision, make an account trusted (never refused) or remove its records (`leaderos.auth.altguard.admin`; Bukkit and Velocity) |
 
 **Command Aliases:** `log`, `l`, `gir`, `giriş`, `reg`, `kaydol`, `kayıt`, `2fa`
 
@@ -335,13 +335,14 @@ settings:
     enabled: false  # etkinleştirmek için true / set true to enable
     mode: ENFORCE  # ENFORCE veya MONITOR (yalnızca loglar) / ENFORCE or MONITOR (log only)
     window-days: 30  # geçmiş gün sayısı / history in days
-    shared-ip-threshold: 0  # bu kadar hesabın kullandığı adres paylaşılan sayılır, 0 kapalı / shared address threshold, 0 off
+    shared-ip-threshold: 8  # bu kadar kabul edilmiş hesabın kullandığı adres paylaşılan sayılır (0 = 8, en az limit+1) / shared address threshold (0 = 8, at least limit + 1)
     actions:  # hesap sırasına göre / by account rank
       '2': WARN
       '3': TITLE
       '4': DENY
     exempt-accounts: []  # muaf hesaplar / exempt accounts
     ban:
+      enabled: false  # false: BAN sırası DENY gibi davranır / false: a BAN rank acts as DENY
       provider: AUTO  # AUTO, AUTH, LITEBANS, ADVANCEDBAN, COMMAND
       duration: permanent  # permanent veya m/h/d / permanent or m/h/d
       reason: "Multiple accounts"  # yasak nedeni / ban reason
@@ -463,7 +464,7 @@ settings:
     enabled: false
     mode: ENFORCE
     window-days: 30
-    shared-ip-threshold: 0
+    shared-ip-threshold: 8
     actions:
       '2': WARN
       '3': TITLE
@@ -486,9 +487,9 @@ mvn clean package -DskipTests
 ```
 
 Çıktı / Output JARs:
-- `bukkit/target/leaderos-auth-bukkit-1.3.1-siberanka.jar`
-- `bungee/target/leaderos-auth-bungee-1.3.1-siberanka.jar`
-- `velocity/target/leaderos-auth-velocity-1.3.1-siberanka.jar`
+- `bukkit/target/leaderos-auth-bukkit-1.3.2-siberanka.jar`
+- `bungee/target/leaderos-auth-bungee-1.3.2-siberanka.jar`
+- `velocity/target/leaderos-auth-velocity-1.3.2-siberanka.jar`
 
 ---
 
