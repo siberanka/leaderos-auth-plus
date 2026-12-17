@@ -335,10 +335,10 @@ public class Config extends OkaeriConfig {
                         @Comment("Action for each account rank")
                         private Map<String, String> actions = defaultActions();
                         @Comment({"Addresses used by at least this many accounts within the window are treated as shared",
-                                        "(mobile carrier NAT, cafe, VPN) and ignored when ranking. 0 disables"})
+                                        "(mobile carrier NAT, cafe, VPN) and ignored when ranking. 0 disables, maximum 256"})
                         private int sharedIpThreshold = 0;
                         @Comment({"ENFORCE applies the actions. MONITOR never refuses, kicks or bans: accounts that would be",
-                                        "are let in (not recorded) and logged to the console, to tune the limits first"})
+                                        "are let in (not recorded) and logged to the console, to tune the limits first. Existing bans stay"})
                         private String mode = "ENFORCE";
                         @Comment("Account names exempt from admission checks")
                         private List<String> exemptAccounts = new ArrayList<>();

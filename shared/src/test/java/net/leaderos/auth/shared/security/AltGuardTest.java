@@ -334,6 +334,9 @@ class AltGuardTest {
         assertTrue(AltGuardStaff.formatCheck("{player} {rank}/{size} {action} {network}", "C", inspected, policy)
                 .startsWith("C 2/3 WARN A, C"));
         assertTrue(new AltGuardPolicy(true, 30, null, null, 0, true).isMonitor());
+        assertEquals(256, sharedPolicy(1000).getSharedIpThreshold());
+        assertEquals(2, sharedPolicy(1).getSharedIpThreshold());
+        assertEquals(0, sharedPolicy(-5).getSharedIpThreshold());
     }
 
     private RegistrationSecurityStore initializedStore(DataSource source) throws Exception {

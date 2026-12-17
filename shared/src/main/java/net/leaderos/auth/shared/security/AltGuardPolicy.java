@@ -37,7 +37,8 @@ public final class AltGuardPolicy {
 
     /**
      * @param sharedIpThreshold an address used by at least this many distinct accounts within the window is
-     *                          treated as shared (carrier-grade NAT, cafe, VPN) and ignored for ranking; 0 disables
+     *                          treated as shared (carrier-grade NAT, cafe, VPN) and ignored for ranking; 0 disables,
+     *                          values are clamped to 2..256 (the per-address read limit)
      */
     public AltGuardPolicy(boolean enabled, int windowDays, Map<Integer, Action> actions,
             Collection<String> exemptAccounts, int sharedIpThreshold) {
@@ -52,7 +53,7 @@ public final class AltGuardPolicy {
             Collection<String> exemptAccounts, int sharedIpThreshold, boolean monitor) {
         this.enabled = enabled;
         this.monitor = monitor;
-        this.sharedIpThreshold = sharedIpThreshold <= 0 ? 0 : Math.max(2, Math.min(1000, sharedIpThreshold));
+        this.sharedIpThreshold = sharedIpThreshold <= 0 ? 0 : Math.max(2, Math.min(256, sharedIpThreshold));
         this.windowDays = Math.max(1, Math.min(365, windowDays));
         TreeMap<Integer, Action> copy = new TreeMap<>();
         if (actions != null) {

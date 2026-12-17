@@ -215,7 +215,7 @@ Varsayılan olarak kapalıdır. Etkinleştirmeden önce ortak bağlantı kullana
 
 **Bilinen hesaplar korunur:** Eklentinin daha önce kaydettiği her hesap (1.3.1'e geçmeden önceki tüm hesaplar, koruma kapalıyken giriş yapanlar ve `allow` ile izin verilenler) hiçbir zaman reddedilmez, atılmaz veya yasaklanmaz; sırası limiti aşsa bile en fazla tanımlı uyarıyı (`WARN`/`TITLE`) alır. Yalnızca eklentinin hiç görmediği yeni hesaplar engellenir. Oyun içi veya pencereden kayıt olmak bir hesabı bilinen hesap yapmaz; kayıttan sonra hesap yine korumadan geçer.
 
-**Önerilen geçiş:** önce `mode: MONITOR` ile birkaç gün çalıştırın. Bu kipte kimse engellenmez; engellenecek hesaplar konsola `Alt guard (monitor): <oyuncu> would be ...` satırıyla yazılır ve kaydedilmez. Yanlış pozitif görmüyorsanız `ENFORCE`'a geçin.
+**Önerilen geçiş:** önce `mode: MONITOR` ile birkaç gün çalıştırın. Bu kipte kimse engellenmez (daha önce verilmiş yasaklar geçerli kalır); engellenecek hesaplar konsola `Alt guard (monitor): <oyuncu> would be ...` satırıyla yazılır ve kaydedilmez. Yanlış pozitif görmüyorsanız `ENFORCE`'a geçin.
 
 **Paylaşılan bağlantılar:** Mobil operatörler (CGNAT), kafeler ve VPN'ler aynı IP'yi birbirini tanımayan oyunculara verir. `shared-ip-threshold` 0'dan büyükse, pencere içinde en az bu kadar farklı hesabın kullandığı adresler sıralamada yok sayılır. Bu, yeni oyuncuların yanlışlıkla engellenmesini azaltır ama o adreslerdeki yan hesapları da serbest bırakır; bu yüzden varsayılan kapalıdır. Engellenen masum bir oyuncuya `/leaderosauth altguard allow <oyuncu>` ile izin verin.
 
@@ -226,7 +226,7 @@ BungeeCord'da koruma proxy üzerinde değil, auth backend üzerinde çalışır.
 | `alt-guard.enabled` | `false` | Korumayı açar |
 | `alt-guard.mode` | `ENFORCE` | `ENFORCE` eylemleri uygular; `MONITOR` kimseyi engellemez, yalnızca loglar |
 | `alt-guard.window-days` | `30` | Ağ geçmişi, gün (1–365); bu süreden eski IP ilişkileri sıralamadan düşer |
-| `alt-guard.shared-ip-threshold` | `0` | Bu kadar hesabın kullandığı adres paylaşılan sayılır ve yok sayılır; `0` kapalı |
+| `alt-guard.shared-ip-threshold` | `0` | Bu kadar hesabın kullandığı adres paylaşılan sayılır ve yok sayılır; `0` kapalı, en fazla `256` |
 | `alt-guard.actions` | `2: WARN`, `3: TITLE`, `4: DENY` | Hesap sırasına göre eylemler |
 | `alt-guard.exempt-accounts` | `[]` | Muaf hesap adları |
 | `alt-guard.ban.provider` | `AUTO` | `AUTO`, `AUTH`, `LITEBANS`, `ADVANCEDBAN` veya `COMMAND` |

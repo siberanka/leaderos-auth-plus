@@ -69,9 +69,7 @@ public class LeaderOSCommand extends BaseCommand {
             boolean removed = plugin.getDatabase() != null && plugin.getDatabase().unban(target);
             String message = removed ? plugin.getLangFile().getMessages().getAltGuard().getUnbanned()
                     : plugin.getLangFile().getMessages().getAltGuard().getNotBanned();
-            plugin.getFoliaLib().getScheduler().runNextTick((nextTask) -> {
-                ChatUtil.sendMessage(sender, message);
-            });
+            reply(plugin, sender, message);
         });
     }
 
@@ -113,8 +111,17 @@ public class LeaderOSCommand extends BaseCommand {
             if (!mode.equals("check")) {
                 plugin.getLogger().info("Alt guard: " + sender.getName() + " used " + mode + " on " + target + ".");
             }
-            plugin.getFoliaLib().getScheduler().runNextTick((nextTask) -> ChatUtil.sendMessage(sender, message));
+            reply(plugin, sender, message);
         });
+    }
+
+    /** Sends an async result on the thread that owns the sender (entity scheduler for players on Folia). */
+    private static void reply(Bukkit plugin, CommandSender sender, String message) {
+        if (sender instanceof Player) {
+            plugin.getFoliaLib().getScheduler().runAtEntity((Player) sender, task -> ChatUtil.sendMessage(sender, message));
+        } else {
+            plugin.getFoliaLib().getScheduler().runNextTick(task -> ChatUtil.sendMessage(sender, message));
+        }
     }
 
     /**

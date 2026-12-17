@@ -71,7 +71,10 @@ public final class RegistrationSecurityStore {
         try (Connection connection = dataSource.getConnection()) {
             createSchema(connection);
             boolean migrated = migrateLegacyData(connection);
-            seedAdmittedAccounts(connection);
+            // Seed only after a complete migration, so imported history is never left unadmitted.
+            if (migrated) {
+                seedAdmittedAccounts(connection);
+            }
             return migrated;
         } catch (SQLException exception) {
             report("Could not initialize registration security schema", exception);
@@ -530,10 +533,9 @@ public final class RegistrationSecurityStore {
      * out an existing account.
      */
     private void seedAdmittedAccounts(Connection connection) throws SQLException {
-        if (metadataExists(connection, "alt_guard_admitted_seeded")) {
-            return;
-        }
-        boolean autoCommit = connection.getAutoCommit();
+        // Finish whatever the migration left open, then take the lock before the first read: servers sharing
+        // one MySQL database start in parallel and must not decide on a snapshot taken before the lock.
+        connection.setAutoCommit(true);
         try {
             beginLockedTransaction(connection);
             if (!metadataExists(connection, "alt_guard_admitted_seeded")) {
@@ -547,7 +549,7 @@ public final class RegistrationSecurityStore {
             rollback(connection);
             throw exception;
         } finally {
-            connection.setAutoCommit(autoCommit);
+            connection.setAutoCommit(true);
         }
     }
 

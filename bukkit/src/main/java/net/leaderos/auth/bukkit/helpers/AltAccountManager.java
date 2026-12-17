@@ -42,6 +42,10 @@ public class AltAccountManager {
 
         if (!plugin.getConfigFile().getSettings().getRegisterLimit().isEnabled()
                 && !plugin.getConfigFile().getSettings().getAltTracker().isEnabled()) {
+            // No address history is kept, but the account is still marked as admitted (name only), so turning
+            // the alt guard on later never treats a long-time player as a new account.
+            final String admittedName = player.getName();
+            plugin.getFoliaLib().getScheduler().runAsync((task) -> plugin.getDatabase().allowAltAccount(admittedName));
             return;
         }
 
