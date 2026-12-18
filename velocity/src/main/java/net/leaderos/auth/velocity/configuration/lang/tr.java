@@ -34,7 +34,9 @@ public class tr extends Language {
 
                 private String prefix = "&3LeaderOS-Auth &8»";
 
-                private String update = "{prefix} &eLeaderOS Auth plugini için yeni bir güncelleme mevcut! Lütfen &a%version% &eversiyonuna güncelleyin!";
+                private String updateAvailable = "{prefix} &eLeaderOS Auth Plus için yeni sürüm yayında: &a{latest} &7(kurulu: {current})";
+
+                private String updateDownload = "{prefix} &7Sürüm notları ve indirme: &f{url}";
 
                 private String wait = "{prefix} &cÇok hızlı komut gönderiyorsunuz. Lütfen bir saniye bekleyin.";
 

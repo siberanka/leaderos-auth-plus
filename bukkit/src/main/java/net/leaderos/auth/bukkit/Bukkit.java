@@ -24,11 +24,11 @@ import net.leaderos.auth.bukkit.helpers.DebugBukkit;
 import net.leaderos.auth.bukkit.helpers.AuthMeCompatBridge;
 import net.leaderos.auth.bukkit.helpers.BedrockTrust;
 import net.leaderos.auth.bukkit.helpers.ProxyMessenger;
+import net.leaderos.auth.bukkit.helpers.UpdateNotifier;
 import net.leaderos.auth.bukkit.listener.*;
 import net.leaderos.auth.shared.Shared;
 import net.leaderos.auth.shared.enums.SessionState;
 import net.leaderos.auth.shared.helpers.Placeholder;
-import net.leaderos.auth.shared.helpers.PluginUpdater;
 import net.leaderos.auth.shared.helpers.UrlUtil;
 import net.leaderos.auth.shared.messaging.AuthChannel;
 import net.leaderos.auth.shared.model.response.GameSessionResponse;
@@ -150,6 +150,8 @@ public class Bukkit extends JavaPlugin {
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
             new net.leaderos.auth.bukkit.helpers.AltPlaceholderExpansion(this).register();
         }
+
+        UpdateNotifier.start(this);
     }
 
     @Override
@@ -463,21 +465,6 @@ public class Bukkit extends JavaPlugin {
         } catch (ClassNotFoundException e) {
             return false;
         }
-    }
-
-    public void checkUpdate() {
-        foliaLib.getScheduler().runAsync((task) -> {
-            PluginUpdater updater = new PluginUpdater(getDescription().getVersion());
-            try {
-                if (updater.checkForUpdates()) {
-                    String msg = ChatUtil.replacePlaceholders(
-                            Bukkit.getInstance().getLangFile().getMessages().getUpdate(),
-                            new Placeholder("%version%", updater.getLatestVersion()));
-                    ChatUtil.sendMessage(org.bukkit.Bukkit.getConsoleSender(), msg);
-                }
-            } catch (Exception ignored) {
-            }
-        });
     }
 
 }

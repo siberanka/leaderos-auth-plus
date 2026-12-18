@@ -12,7 +12,8 @@ import net.leaderos.auth.bungee.listener.PlayerListener;
 import net.leaderos.auth.bungee.listener.PluginMessageListener;
 import net.leaderos.auth.bungee.listener.SessionListener;
 import net.leaderos.auth.shared.Shared;
-import net.leaderos.auth.shared.helpers.PluginUpdater;
+import net.leaderos.auth.shared.update.HttpsFetcher;
+import net.leaderos.auth.shared.update.UpdateChecker;
 import net.leaderos.auth.shared.helpers.UrlUtil;
 import net.leaderos.auth.shared.messaging.AuthChannel;
 import net.leaderos.auth.shared.messaging.ReplayGuard;
@@ -92,6 +93,8 @@ public class Bungee extends Plugin {
         if (serverInfo == null) {
             getLogger().severe("Auth server '" + authServerName + "' not found. Please check your config.yml.");
         }
+
+        startUpdateCheck();
     }
 
     @Override
@@ -249,18 +252,39 @@ public class Bungee extends Plugin {
         }
     }
 
-    public void checkUpdate() {
-        Bungee.getInstance().getProxy().getScheduler().runAsync(Bungee.getInstance(), () -> {
-            PluginUpdater updater = new PluginUpdater(getDescription().getVersion());
-            try {
-                if (updater.checkForUpdates()) {
-                    getLogger().log(Level.WARNING,
-                            "There is a new update available for LeaderOS Auth Plugin! Please update to "
-                                    + updater.getLatestVersion());
-                }
-            } catch (Exception ignored) {
+    /**
+     * Release check at startup and every 12 hours. Console only: players are told by the auth server
+     * after they log in, so the proxy never sends them a second notice.
+     */
+    private void startUpdateCheck() {
+        UpdateChecker checker;
+        try {
+            checker = new UpdateChecker(getDescription().getVersion(), new HttpsFetcher());
+        } catch (java.security.GeneralSecurityException e) {
+            getLogger().warning("Update check disabled: TLS is not available (" + e.getClass().getSimpleName() + ").");
+            return;
+        }
+        if (checker.getCurrent() == null) {
+            getLogger().info("Update check skipped: this is not a release build.");
+            return;
+        }
+        getProxy().getScheduler().schedule(this, () -> {
+            if (!configFile.getSettings().getUpdateCheck().isEnabled()) {
+                return;
             }
-        });
+            UpdateChecker.Result result = checker.check();
+            if (!result.isFirstNotice()) {
+                return;
+            }
+            if (result.getStatus() == UpdateChecker.Status.UPDATE_AVAILABLE) {
+                getLogger().warning("A new LeaderOS Auth Plus release is available: " + result.getLatest()
+                        + " (installed: " + checker.getCurrent() + "). Release notes and downloads: "
+                        + UpdateChecker.releasePage(result.getLatest()));
+            } else if (result.getStatus() == UpdateChecker.Status.FAILED) {
+                getLogger().warning("Could not check for updates (" + result.getDetail()
+                        + "). Retrying every 12 hours.");
+            }
+        }, 10, TimeUnit.HOURS.toSeconds(12), TimeUnit.SECONDS);
     }
 
 }

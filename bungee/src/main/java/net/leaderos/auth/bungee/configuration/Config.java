@@ -143,6 +143,20 @@ public class Config extends OkaeriConfig {
             }
         }
 
+        @Comment({
+            "Release check against this plugin's GitLab project (GitHub as a fallback), at startup and every 12 hours.",
+            "Only the version number is read; nothing is downloaded or installed automatically.",
+            "Only the console is told; the auth server tells admins after they log in."
+        })
+        private UpdateCheck updateCheck = new UpdateCheck();
+
+        @Getter
+        @Setter
+        public static class UpdateCheck extends OkaeriConfig {
+            @Comment("Check for new releases?")
+            private boolean enabled = true;
+        }
+
         @Comment("List of commands that will be allowed")
         private List<String> allowedCommands = Lists.newArrayList("login", "log", "l", "giris", "giriş", "gir", "register", "reg", "kayit", "kayıt", "kaydol", "tfa", "2fa");
 

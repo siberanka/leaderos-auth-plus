@@ -446,6 +446,23 @@ public class Config extends OkaeriConfig {
                         private boolean enabled = true;
                 }
 
+                @Comment({
+                        "Release check against this plugin's GitLab project (GitHub as a fallback), at startup and every 12 hours.",
+                        "Only the version number is read; nothing is downloaded or installed automatically.",
+                        "The console is always told. With notify-admins, players with leaderos.auth.update.notify (default: op)",
+                        "are told too, but only after they have logged in."
+                })
+                private UpdateCheck updateCheck = new UpdateCheck();
+
+                @Getter
+                @Setter
+                public static class UpdateCheck extends OkaeriConfig {
+                        @Comment("Check for new releases?")
+                        private boolean enabled = true;
+                        @Comment("Tell players with the permission after they log in?")
+                        private boolean notifyAdmins = true;
+                }
+
                 @Comment("Blacklist of passwords that cannot be used")
                 private List<String> unsafePasswords = Lists.newArrayList("123456", "password", "qwerty", "123456789",
                                 "help", "sifre", "12345", "asd123", "qwe123");

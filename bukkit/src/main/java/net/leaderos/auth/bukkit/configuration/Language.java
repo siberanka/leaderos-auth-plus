@@ -35,7 +35,9 @@ public class Language extends OkaeriConfig {
         @Comment("Prefix of messages")
         private String prefix = "&3LeaderOS-Auth &8»";
 
-        private String update = "{prefix} &eThere is a new update available for LeaderOS Auth Plugin! Please update to &a%version%";
+        private String updateAvailable = "{prefix} &eA new LeaderOS Auth Plus release is available: &a{latest} &7(installed: {current})";
+
+        private String updateDownload = "{prefix} &7Release notes and downloads: &f{url}";
 
         private String wait = "{prefix} &cYou are sending commands too quickly. Please wait a moment.";
 

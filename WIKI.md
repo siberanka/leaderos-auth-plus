@@ -2,7 +2,7 @@
 
 LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplarıyla giriş yapmasını, kayıt olmasını ve iki adımlı doğrulamayı (2FA) tamamlamasını sağlar. Bu belge kurulum, ağ yapıları, tüm yapılandırma anahtarları, güvenlik modeli ve sorun giderme için başvuru kaynağıdır.
 
-> Sürüm: **1.3.3-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
+> Sürüm: **1.3.4-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
 
 ---
 
@@ -20,6 +20,7 @@ LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplar�
 8. [Bedrock / Geyser / Floodgate](#8-bedrock--geyser--floodgate)
 9. [twilight-proxy ile kullanım](#9-twilight-proxy-ile-kullanım)
 10. [Güvenlik modeli](#10-güvenlik-modeli)
+    - [Güncelleme denetimi](#güncelleme-denetimi)
 11. [Kayıt limiti ve yan hesap takibi](#11-kayıt-limiti-ve-yan-hesap-takibi)
 12. [Veritabanı](#12-veritabanı)
 13. [Yükseltme](#13-yükseltme)
@@ -154,6 +155,8 @@ Tüm anahtarlar `settings:` altındadır.
 | `register-commands` | `register, reg, kayit, kayıt, kaydol` | Kayıt komutu takma adları |
 | `tfa-commands` | `tfa, 2fa` | 2FA komutu takma adları |
 | `unsafe-passwords` | liste | Kabul edilmeyen şifreler |
+| `update-check.enabled` | `true` | Açılışta ve 12 saatte bir yeni sürüm denetimi (bkz. [Güncelleme denetimi](#güncelleme-denetimi)) |
+| `update-check.notify-admins` | `true` | `leaderos.auth.update.notify` sahiplerine girişten sonra bildir |
 
 #### Proxy ile ilgili
 
@@ -294,6 +297,7 @@ Varsayılan olarak kapalıdır; açmak için `dialog-login.enabled: true` kullan
 | `tab-complete-allowed-commands` | liste | Gizlemede görünecek komutlar |
 | `max-join-per-ip` | `0` | IP başına eşzamanlı bağlantı |
 | `kick-max-connections-per-ip` | mesaj | Limit aşım mesajı |
+| `update-check.enabled` | `true` | Yeni sürüm denetimi; BungeeCord'da yalnızca konsola yazılır (oyunculara auth sunucusu bildirir) |
 
 ### 5.3 Velocity — `plugins/leaderosauth/config.yml`
 
@@ -312,6 +316,8 @@ Bukkit ile ortak anahtarlar (`lang`, `url`, `api-key`, `debug-mode`, `session`, 
 | `custom-world.world-ticks` | `1000` | Dünya saati |
 | `custom-world.light-level` | `15` | Işık seviyesi (0–15) |
 | `custom-world.spawn-location.*` | `0` | Doğma noktası (`x, y, z, yaw, pitch`) |
+| `update-check.enabled` | `true` | Yeni sürüm denetimi |
+| `update-check.notify-admins` | `true` | `leaderos.auth.update.notify` sahiplerine girişten sonra bildir (Velocity'de izni bir izin eklentisiyle verin) |
 
 > `register-limit.enabled: true` iken veritabanı başlatılamazsa Velocity eklentisi güvenlik gereği başlamaz.
 
@@ -368,6 +374,7 @@ Takma adlar yapılandırmadaki `*-commands` listelerinden gelir.
 | `leaderos.auth.alt.notify` | Yan hesap girişlerinde bildirim alır |
 | `leaderos.auth.alt.notify.seevanished` | Görünmez oyuncuların bildirimlerini de görür |
 | `leaderos.auth.alt.exempt` | Yan hesap korumasından ve bildirimlerden muaf tutar; Bukkit ve Velocity'de kullanılabilir |
+| `leaderos.auth.update.notify` | Yeni sürüm bildirimini girişten sonra görür. Bukkit'te varsayılan: OP; Velocity'de izin eklentisiyle verilir |
 
 ### PlaceholderAPI (Bukkit)
 
@@ -523,6 +530,34 @@ Yan hesap koruması hesapları ilk görülme sırasına göre değerlendirir; b�
 - Proxy'de "giriş yapmış" durumu isme değil bağlantının kendisine bağlıdır; aynı isimle gelen başka bir bağlantıya geçemez.
 - IP limiti çevrimiçi oyuncuları anlık sayar ve yalnızca süren girişleri izler; başarısız girişler slot tutmaz, sunucu geçişleri çift sayılmaz.
 
+### Güncelleme denetimi
+
+Eklenti açılıştan 10 saniye sonra ve 12 saatte bir projenin yayınlanmış sürümlerine bakar. Yeni bir sürüm varsa konsola yazar; `notify-admins` açıksa `leaderos.auth.update.notify` izni olan oyunculara da **giriş yaptıktan sonra** bildirir.
+
+```
+Sunucu açılışı ──10 sn──▶ GitLab API (proje no. 85741243)
+                              │ hata / geçersiz cevap
+                              ▼
+                          GitHub API (depo no. 1164247837)
+                              │
+            ┌─────────────────┼──────────────────┐
+       daha yeni sürüm     aynı/eski        ikisi de başarısız
+            │                 │                  │
+  konsol + giriş yapmış    sessiz      konsola tek uyarı, 12 saat
+  yetkililere bildirim                 sonra yeniden denenir
+```
+
+**Güvenlik önlemleri:**
+- **Hiçbir şey indirilmez veya kurulmaz.** Yalnızca sürüm numarası okunur. Bildirimdeki bağlantı eklentinin içinde, doğrulanmış sürüm numarasından oluşturulur. Cevaptaki isim, sürüm notu ve dosya bağlantıları hiç kullanılmaz.
+- **Sabit adresler:** Yalnızca `https://gitlab.com` ve `https://api.github.com`, varsayılan port ile. Proje ve depo numarayla sorulur; isim değişse veya başkası aynı ismi alsa da başka bir projeye gidilmez. Yönlendirmeler izlenmez.
+- **TLS:** Sertifika Java'nın güven deposuyla doğrulanır ve ana bilgisayar adı kontrolü atlanamaz. Başka bir eklentinin JVM geneline kurduğu "her sertifikaya güven" ayarları kullanılmaz. Araya giren (TLS denetimi yapan antivirüs veya güvenlik duvarı) bağlantılar reddedilir; bu durumda konsolda "TLS certificate not trusted" uyarısı görünür.
+- **Cevap sınırları:** En fazla 1 MiB, en fazla 20 saniye ve yalnızca `application/json`. Sıkıştırılmış cevaplar ve 16 seviyeden derin JSON reddedilir. Bakılan kayıt sayısı sınırlıdır.
+- **Sürüm doğrulaması:** Etiket tam olarak `SAYI.SAYI.SAYI-siberanka` olmalıdır (yalnızca ASCII rakamlar). Renk kodu, satır sonu, terminal kaçış dizisi, ön sürüm, taslak ve yaklaşan sürüm kabul edilmez. Konsola ve sohbete giden metin ayrıştırılmış sayılardan yeniden oluşturulur. Hata mesajları da yazdırılabilir ASCII'ye indirgenir.
+- **Gizlilik:** İstekte sunucu adı, IP'si, oyuncu sayısı veya sürüm bilgisi gönderilmez; yalnızca genel bir User-Agent kullanılır.
+- **Yalnızca giriş yapmış yetkililer:** Offline-mode sunucularda herkes bir yöneticinin ismiyle girebileceği için bildirim şifre doğrulanmadan gönderilmez. Her oyuncuya bir bağlantı boyunca sürüm başına bir kez gösterilir.
+- **Sürüm dışı derlemeler:** Kendi derlediğiniz sürüm `-siberanka` biçiminde değilse denetim hiç yapılmaz. Kurulu sürüm yayınlanandan yeniyse bildirim gösterilmez.
+- Birden çok sunucuda eklenti kuruluysa her biri ayrı bildirir. İstemiyorsanız fazladan olanlarda `update-check.notify-admins: false` yapın. BungeeCord yalnızca konsola yazar.
+
 ### Bilinen sınırlar
 
 - **Panel IP oturumları:** Offline-mode sunucuda aynı IP'yi paylaşan biri (aynı ev, CGNAT, internet kafe) aynı isimle girerse açık panel oturumunu kullanabilir. Bu panel oturum modelinin doğası gereğidir. Online-mode, kısa oturum süresi veya `session: false` riski azaltır.
@@ -581,6 +616,13 @@ Yapılandırma değişikliği yoktur; jar'ları değiştirmeniz yeterlidir.
 - Mevcut Xbox bağları ilk açılışta `bedrock_links_v1` tablosundan `bedrock_links_v2` tablosuna taşınır ve eski tablo silinir. Oturum, son şifreli girişten başlar.
 - BungeeCord'da Xbox güveni kullanıyorsanız auth sunucusunu ve proxy'yi birlikte güncelleyin (ortak tablo değişti).
 - SQLite artık gerçekten WAL modunda çalışır (önceki sürümlerde bu ayar uygulanmıyordu); ek işlem gerekmez.
+
+### 1.3.x → 1.3.4
+
+- Veritabanı değişikliği yoktur; jar'ı değiştirmeniz yeterlidir.
+- `update-check` bölümü (`enabled`, `notify-admins`; BungeeCord'da yalnızca `enabled`) otomatik eklenir.
+- Dil dosyasındaki `update` mesajının yerini `update-available` ve `update-download` alır. Eski `update` satırı dosyada kalabilir; artık kullanılmaz, silebilirsiniz.
+- Önceki sürümlerdeki güncelleme denetimi hiç çalışmıyordu ve üst projenin (LeaderOS) sürümüne bakıyordu. Artık bu projenin kendi sürümlerine bakılıyor.
 
 ---
 

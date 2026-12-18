@@ -6,3 +6,7 @@ api-version: 1.13
 folia-supported: true
 softdepend: [ AuthMe, floodgate ]
 provides: [ AuthMe ]
+permissions:
+  leaderos.auth.update.notify:
+    description: Shows the update notice after logging in.
+    default: op

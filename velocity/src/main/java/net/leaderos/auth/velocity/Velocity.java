@@ -25,7 +25,6 @@ import net.elytrium.limboapi.api.file.WorldFile;
 import net.elytrium.limboapi.api.player.GameMode;
 import net.kyori.adventure.text.Component;
 import net.leaderos.auth.shared.helpers.Placeholder;
-import net.leaderos.auth.shared.helpers.PluginUpdater;
 import net.leaderos.auth.velocity.commands.LeaderOSCommand;
 import net.leaderos.auth.velocity.configuration.Config;
 import net.leaderos.auth.velocity.configuration.Language;
@@ -121,6 +120,7 @@ public class Velocity {
     private volatile List<AuthChannel.Key> messagingKeys = Collections.emptyList();
     @Getter
     private BedrockTrust bedrockTrust;
+    private net.leaderos.auth.velocity.helpers.UpdateNotifier updateNotifier;
 
     /**
      * Constructor of main class
@@ -192,6 +192,8 @@ public class Velocity {
         if (configFile.getSettings().getBedrock().isTrustXbox() && !BedrockTrust.isFloodgateAvailable()) {
             logger.warn("bedrock.trust-xbox needs Floodgate on this proxy; Bedrock players log in with passwords.");
         }
+
+        this.updateNotifier = net.leaderos.auth.velocity.helpers.UpdateNotifier.start(this);
     }
 
     public boolean isAuthenticated(Player player) {
@@ -204,7 +206,10 @@ public class Velocity {
         }
         String key = player.getUsername().toLowerCase(Locale.ROOT);
         if (authenticated) {
-            authenticatedPlayers.put(key, player);
+            Player previous = authenticatedPlayers.put(key, player);
+            if (previous != player && updateNotifier != null) {
+                updateNotifier.onAuthenticated(player);
+            }
         } else {
             authenticatedPlayers.remove(key, player);
         }
@@ -455,20 +460,5 @@ public class Velocity {
         for (String command : this.configFile.getSettings().getTfaCommands()) {
             limboServer.registerCommand(new LimboCommandMeta(Collections.singleton(command)));
         }
-    }
-
-    public void checkUpdate() {
-        Velocity.getInstance().getServer().getScheduler().buildTask(Velocity.getInstance(), () -> {
-            PluginUpdater updater = new PluginUpdater("1.3.3-siberanka");
-            try {
-                if (updater.checkForUpdates()) {
-                    Component msg = ChatUtil.replacePlaceholders(
-                            Velocity.getInstance().getLangFile().getMessages().getUpdate(),
-                            new Placeholder("%version%", updater.getLatestVersion()));
-                    ChatUtil.sendMessage(getServer().getConsoleCommandSource(), msg);
-                }
-            } catch (Exception ignored) {
-            }
-        }).schedule();
     }
 }

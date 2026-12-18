@@ -10,7 +10,7 @@
 
 **Minecraft sunucuları için LeaderOS panel kimlik doğrulama eklentisi.** **Bukkit/Spigot/Paper/Folia**, **BungeeCord** ve **Velocity** proxy sunucularını destekler.
 
-> **Sürüm:** 1.3.3-siberanka
+> **Sürüm:** 1.3.4-siberanka
 > **Yazarlar:** leaderos, efekurbann, siberanka
 
 > 📖 Ayrıntılı Türkçe belge: **[WIKI.md](WIKI.md)** — kurulum, tüm yapılandırma anahtarları, güvenlik modeli, sorun giderme.
@@ -91,13 +91,14 @@
 - **AuthMe API Köprüsü** — Tam AuthMe API entegrasyonu (AuthMeApi, FailedLoginEvent, LoginEvent, RegisterEvent, LogoutEvent, BungeeCord plugin message desteği)
 - **bStats Metrikleri** — Sunucu metrikleri toplama
 - **PlaceholderAPI** — Placeholder desteği (Bukkit)
+- **Güncelleme Bildirimi** — Açılışta ve 12 saatte bir projenin GitLab sürümlerine (yedek: GitHub) bakar; yeni sürümü konsola ve giriş yapmış `leaderos.auth.update.notify` sahiplerine bildirir. Yalnızca sürüm numarası okunur, hiçbir şey indirilmez veya kurulmaz; bağlantı sabit adreslere, sıkı TLS doğrulamasıyla yapılır (`update-check.enabled`, `update-check.notify-admins`)
 
 ### Kurulum
 
 1. Platformunuza uygun JAR dosyasını indirin:
-   - `leaderos-auth-bukkit-1.3.3-siberanka.jar` — Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.3-siberanka.jar` — BungeeCord
-   - `leaderos-auth-velocity-1.3.3-siberanka.jar` — Velocity (LimboAPI gerektirir)
+   - `leaderos-auth-bukkit-1.3.4-siberanka.jar` — Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.4-siberanka.jar` — BungeeCord
+   - `leaderos-auth-velocity-1.3.4-siberanka.jar` — Velocity (LimboAPI gerektirir)
 2. JAR dosyasını sunucunuzun `plugins/` dizinine yerleştirin
 3. Sunucuyu başlatarak yapılandırma dosyalarını oluşturun
 4. `config.yml` dosyasını LeaderOS panel URL'niz ve API anahtarınızla düzenleyin
@@ -209,13 +210,14 @@
 - **AuthMe API Bridge** — Full AuthMe API integration (AuthMeApi, FailedLoginEvent, LoginEvent, RegisterEvent, LogoutEvent, BungeeCord plugin message support)
 - **bStats Metrics** — Server metrics collection
 - **PlaceholderAPI** — Placeholder support (Bukkit)
+- **Update Notice** — Checks this project's GitLab releases (GitHub as a fallback) at startup and every 12 hours, and tells the console and logged-in holders of `leaderos.auth.update.notify` about a new release. Only the version number is read; nothing is downloaded or installed, and the connection goes to fixed addresses with strict TLS checks (`update-check.enabled`, `update-check.notify-admins`)
 
 ### Installation
 
 1. Download the appropriate JAR for your platform:
-   - `leaderos-auth-bukkit-1.3.3-siberanka.jar` for Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.3-siberanka.jar` for BungeeCord
-   - `leaderos-auth-velocity-1.3.3-siberanka.jar` for Velocity (requires LimboAPI)
+   - `leaderos-auth-bukkit-1.3.4-siberanka.jar` for Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.4-siberanka.jar` for BungeeCord
+   - `leaderos-auth-velocity-1.3.4-siberanka.jar` for Velocity (requires LimboAPI)
 2. Place the JAR in your server's `plugins/` directory
 3. Start the server to generate config files
 4. Edit `config.yml` with your LeaderOS panel URL and API key
@@ -489,9 +491,9 @@ mvn clean package -DskipTests
 ```
 
 Çıktı / Output JARs:
-- `bukkit/target/leaderos-auth-bukkit-1.3.3-siberanka.jar`
-- `bungee/target/leaderos-auth-bungee-1.3.3-siberanka.jar`
-- `velocity/target/leaderos-auth-velocity-1.3.3-siberanka.jar`
+- `bukkit/target/leaderos-auth-bukkit-1.3.4-siberanka.jar`
+- `bungee/target/leaderos-auth-bungee-1.3.4-siberanka.jar`
+- `velocity/target/leaderos-auth-velocity-1.3.4-siberanka.jar`
 
 ---
 
