@@ -144,6 +144,11 @@ public abstract class Database {
         return registrationSecurityStore == null ? null : registrationSecurityStore.allowAccount(name);
     }
 
+    /** Console maintenance: clears the whole alt guard history. @return deleted rows, or -1 on error or no store */
+    public long purgeAltGuardHistory() {
+        return registrationSecurityStore == null ? -1 : registrationSecurityStore.purgeAltGuardHistory();
+    }
+
     /** @return true removed, false unknown account, null database error or store unavailable */
     public Boolean forgetAltAccount(String name) {
         return registrationSecurityStore == null ? null : registrationSecurityStore.forgetAccount(name);

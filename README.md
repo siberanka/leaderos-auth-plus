@@ -10,7 +10,7 @@
 
 **Minecraft sunucuları için LeaderOS panel kimlik doğrulama eklentisi.** **Bukkit/Spigot/Paper/Folia**, **BungeeCord** ve **Velocity** proxy sunucularını destekler.
 
-> **Sürüm:** 1.3.2-siberanka
+> **Sürüm:** 1.3.3-siberanka
 > **Yazarlar:** leaderos, efekurbann, siberanka
 
 > 📖 Ayrıntılı Türkçe belge: **[WIKI.md](WIKI.md)** — kurulum, tüm yapılandırma anahtarları, güvenlik modeli, sorun giderme.
@@ -95,9 +95,9 @@
 ### Kurulum
 
 1. Platformunuza uygun JAR dosyasını indirin:
-   - `leaderos-auth-bukkit-1.3.2-siberanka.jar` — Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.2-siberanka.jar` — BungeeCord
-   - `leaderos-auth-velocity-1.3.2-siberanka.jar` — Velocity (LimboAPI gerektirir)
+   - `leaderos-auth-bukkit-1.3.3-siberanka.jar` — Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.3-siberanka.jar` — BungeeCord
+   - `leaderos-auth-velocity-1.3.3-siberanka.jar` — Velocity (LimboAPI gerektirir)
 2. JAR dosyasını sunucunuzun `plugins/` dizinine yerleştirin
 3. Sunucuyu başlatarak yapılandırma dosyalarını oluşturun
 4. `config.yml` dosyasını LeaderOS panel URL'niz ve API anahtarınızla düzenleyin
@@ -115,6 +115,7 @@
 | `/leaderosauth unlinkbedrock <oyuncu>` | Hesabın Bedrock (Xbox) giriş güvenini kaldırır (`leaderos.bedrock.unlink`; Bukkit ve Velocity) |
 | `/leaderosauth unban <oyuncu>` | Eklentinin kendi yasağını kaldırır (`leaderos.auth.unban`; Bukkit ve Velocity) |
 | `/leaderosauth altguard <check\|allow\|forget> <oyuncu>` | Yan hesap koruması: sırayı gösterir, hesabı bilinen hesap yapar (asla engellenmez) veya kayıtlarını siler (`leaderos.auth.altguard.admin`; Bukkit ve Velocity) |
+| `/leaderosauth purge <altguard\|xbox\|all> [confirm]` | **Yalnızca konsol.** Tüm oyuncuların yan hesap koruması geçmişini, Xbox oturumlarını veya ikisini birden siler; web sitesindeki hesaplara, şifrelere ve yasaklara dokunmaz. 30 saniye içinde `confirm` ile onaylanır (Bukkit ve Velocity) |
 
 **Komut Takma Adları:** `log`, `l`, `gir`, `giriş`, `reg`, `kaydol`, `kayıt`, `2fa`
 
@@ -212,9 +213,9 @@
 ### Installation
 
 1. Download the appropriate JAR for your platform:
-   - `leaderos-auth-bukkit-1.3.2-siberanka.jar` for Bukkit/Spigot/Paper/Folia
-   - `leaderos-auth-bungee-1.3.2-siberanka.jar` for BungeeCord
-   - `leaderos-auth-velocity-1.3.2-siberanka.jar` for Velocity (requires LimboAPI)
+   - `leaderos-auth-bukkit-1.3.3-siberanka.jar` for Bukkit/Spigot/Paper/Folia
+   - `leaderos-auth-bungee-1.3.3-siberanka.jar` for BungeeCord
+   - `leaderos-auth-velocity-1.3.3-siberanka.jar` for Velocity (requires LimboAPI)
 2. Place the JAR in your server's `plugins/` directory
 3. Start the server to generate config files
 4. Edit `config.yml` with your LeaderOS panel URL and API key
@@ -232,6 +233,7 @@
 | `/leaderosauth unlinkbedrock <player>` | Removes the Bedrock (Xbox) login trust of an account (`leaderos.bedrock.unlink`; Bukkit and Velocity) |
 | `/leaderosauth unban <player>` | Removes the plugin's own ban (`leaderos.auth.unban`; Bukkit and Velocity) |
 | `/leaderosauth altguard <check\|allow\|forget> <player>` | Alt guard: show the ranking and the reason of the decision, make an account trusted (never refused) or remove its records (`leaderos.auth.altguard.admin`; Bukkit and Velocity) |
+| `/leaderosauth purge <altguard\|xbox\|all> [confirm]` | **Console only.** Clears the alt guard history, the Xbox sessions or both for every player; website accounts, passwords and bans are not touched. Confirm with `confirm` within 30 seconds (Bukkit and Velocity) |
 
 **Command Aliases:** `log`, `l`, `gir`, `giriş`, `reg`, `kaydol`, `kayıt`, `2fa`
 
@@ -487,9 +489,9 @@ mvn clean package -DskipTests
 ```
 
 Çıktı / Output JARs:
-- `bukkit/target/leaderos-auth-bukkit-1.3.2-siberanka.jar`
-- `bungee/target/leaderos-auth-bungee-1.3.2-siberanka.jar`
-- `velocity/target/leaderos-auth-velocity-1.3.2-siberanka.jar`
+- `bukkit/target/leaderos-auth-bukkit-1.3.3-siberanka.jar`
+- `bungee/target/leaderos-auth-bungee-1.3.3-siberanka.jar`
+- `velocity/target/leaderos-auth-velocity-1.3.3-siberanka.jar`
 
 ---
 

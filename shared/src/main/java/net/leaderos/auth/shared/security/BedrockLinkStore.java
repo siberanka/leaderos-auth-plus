@@ -385,6 +385,29 @@ public final class BedrockLinkStore {
     }
 
     /**
+     * Console maintenance: removes every binding, so every Bedrock player needs the password once more. A password
+     * login afterwards binds the account again.
+     *
+     * @return number of removed bindings, or -1 on error
+     */
+    public int purgeAll() {
+        try (Connection connection = dataSource.getConnection();
+                PreparedStatement delete = connection.prepareStatement("DELETE FROM " + table)) {
+            int removed = delete.executeUpdate();
+            // A 1.1.x table left behind by a failed move would bring the bindings back at the next start.
+            try (Statement legacy = connection.createStatement()) {
+                legacy.executeUpdate("DELETE FROM " + legacyTable);
+            } catch (SQLException absent) {
+                // Normal: the old table was moved and dropped.
+            }
+            return removed;
+        } catch (SQLException exception) {
+            report("Could not clear the Bedrock links", exception);
+            return -1;
+        }
+    }
+
+    /**
      * Deletes bindings that were neither used nor verified for {@link #RETENTION_MILLIS}.
      *
      * @return number of deleted bindings, or -1 on error

@@ -215,6 +215,13 @@ public class Language extends OkaeriConfig {
             private String staffForgotten = "&a{player} was removed from the alt guard records. Its next login counts as a new account.";
             private String staffUnknown = "&c{player} has no alt guard records.";
             private String staffError = "&cThe alt guard database is unavailable.";
+            private String purgeUsage = "&eUsage (console only): /leaderosauth purge <altguard|xbox|all> [confirm]";
+            private String purgeConsoleOnly = "&cThis command can only be used from the server console.";
+            private String purgeConfirm = "&eThis permanently deletes the selected records ({target}) for every player. Website accounts are not touched. Repeat with &f/leaderosauth purge {target} confirm&e within 30 seconds to continue.";
+            private String purgeAltGuardDone = "&aAlt guard history cleared ({count} records). Every account starts over at its next login.";
+            private String purgeXboxDone = "&aXbox sessions cleared ({count} sessions). Bedrock players need their password once more.";
+            private String purgeFailed = "&cCould not clear {target}; nothing was changed. See the console for the database error.";
+            private String purgeBusy = "&cAnother purge is still running; try again in a moment.";
         }
 
         @Getter

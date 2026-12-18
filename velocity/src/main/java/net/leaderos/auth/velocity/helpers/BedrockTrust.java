@@ -12,6 +12,7 @@ import org.geysermc.floodgate.api.player.FloodgatePlayer;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Passwordless login for Bedrock players whose account is bound to their Xbox identity (XUID),
@@ -25,6 +26,8 @@ public final class BedrockTrust {
     private final Velocity plugin;
     /** XUIDs of online Bedrock players whose session is live, so their logout extends it. */
     private final Map<UUID, String> liveSessions = new ConcurrentHashMap<>();
+    /** Changes on every console purge; a check that overlapped a purge never logs anyone in. */
+    private final AtomicLong generation = new AtomicLong();
 
     public BedrockTrust(Velocity plugin) {
         this.plugin = plugin;
@@ -62,13 +65,34 @@ public final class BedrockTrust {
         if (xuid == null) {
             return BedrockLinkStore.TrustResult.NOT_BOUND;
         }
+        long checkedIn = generation.get();
         BedrockLinkStore.TrustResult result = store().trust(player.getUsername(), xuid, policy(),
                 System.currentTimeMillis());
+        if (result == BedrockLinkStore.TrustResult.TRUSTED && checkedIn != generation.get()) {
+            result = BedrockLinkStore.TrustResult.NOT_BOUND;
+        }
         Shared.getDebugAPI().send("Bedrock session of " + player.getUsername() + ": " + result, false);
         if (result == BedrockLinkStore.TrustResult.TRUSTED) {
             liveSessions.put(player.getUniqueId(), xuid);
         }
         return result;
+    }
+
+    /**
+     * Console purge: removes every Xbox session from the database and from memory. Checks that ran while the purge
+     * was in progress are discarded, so nobody logs in through a session that was just removed.
+     *
+     * @return number of removed sessions, or -1 when the database is unavailable or failed
+     */
+    public int purgeAll() {
+        BedrockLinkStore store = store();
+        generation.incrementAndGet();
+        try {
+            return store == null ? -1 : store.purgeAll();
+        } finally {
+            generation.incrementAndGet();
+            liveSessions.clear();
+        }
     }
 
     /**

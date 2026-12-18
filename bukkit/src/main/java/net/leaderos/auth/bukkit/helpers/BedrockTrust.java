@@ -13,6 +13,7 @@ import org.geysermc.floodgate.api.player.FloodgatePlayer;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Passwordless login for Bedrock players whose account is bound to their Xbox identity (XUID),
@@ -39,6 +40,8 @@ public class BedrockTrust {
     private final Map<UUID, Decision> decisions = new ConcurrentHashMap<>();
     /** XUIDs of online Bedrock players whose session is live, so their logout extends it. */
     private final Map<UUID, String> liveSessions = new ConcurrentHashMap<>();
+    /** Changes on every console purge; a check that overlapped a purge never logs anyone in. */
+    private final AtomicLong generation = new AtomicLong();
 
     public BedrockTrust(Bukkit plugin) {
         this.plugin = plugin;
@@ -65,11 +68,15 @@ public class BedrockTrust {
         String xuid = floodgateXuid(uuid);
         if (xuid == null) {
             // Java player, or Floodgate does not know the player yet: look again at the join.
-            decisions.put(uuid, new Decision(null, null, now));
+            decisions.put(uuid, new Decision(null, null, now, generation.get()));
             return false;
         }
+        long checkedIn = generation.get();
         BedrockLinkStore.TrustResult result = store().trust(name, xuid, policy(), now);
-        decisions.put(uuid, new Decision(result, xuid, now));
+        if (result == BedrockLinkStore.TrustResult.TRUSTED && checkedIn != generation.get()) {
+            result = BedrockLinkStore.TrustResult.NOT_BOUND;
+        }
+        decisions.put(uuid, new Decision(result, xuid, now, checkedIn));
         Shared.getDebugAPI().send("Bedrock session of " + name + ": " + result, false);
         return result == BedrockLinkStore.TrustResult.TRUSTED;
     }
@@ -84,7 +91,8 @@ public class BedrockTrust {
             return Outcome.NONE;
         }
         if (decision.result != null) {
-            if (decision.result == BedrockLinkStore.TrustResult.TRUSTED && session.isAuthenticated()) {
+            if (decision.result == BedrockLinkStore.TrustResult.TRUSTED && session.isAuthenticated()
+                    && decision.generation == generation.get()) {
                 liveSessions.put(player.getUniqueId(), decision.xuid);
                 return Outcome.TRUSTED;
             }
@@ -101,12 +109,13 @@ public class BedrockTrust {
         BedrockLinkStore store = store();
         BedrockLinkStore.Policy policy = policy();
         plugin.getFoliaLib().getScheduler().runAsync((task) -> {
+            long checkedIn = generation.get();
             BedrockLinkStore.TrustResult result = store.trust(name, xuid, policy, System.currentTimeMillis());
             plugin.getFoliaLib().getScheduler().runAtEntity(player, (entityTask) -> {
                 if (!player.isOnline() || plugin.isAuthenticated(player)) {
                     return;
                 }
-                if (result == BedrockLinkStore.TrustResult.TRUSTED) {
+                if (result == BedrockLinkStore.TrustResult.TRUSTED && checkedIn == generation.get()) {
                     liveSessions.put(player.getUniqueId(), xuid);
                     plugin.completeTrustedBedrockLogin(player);
                 } else if (result.isExpired()) {
@@ -169,6 +178,24 @@ public class BedrockTrust {
         plugin.getFoliaLib().getScheduler().runAsync((task) -> store.touch(name, xuid, policy, System.currentTimeMillis()));
     }
 
+    /**
+     * Console purge: removes every Xbox session from the database and from memory. Checks that ran while the purge
+     * was in progress are discarded, so nobody logs in through a session that was just removed.
+     *
+     * @return number of removed sessions, or -1 when the database is unavailable or failed
+     */
+    public int purgeAll() {
+        BedrockLinkStore store = store();
+        generation.incrementAndGet();
+        try {
+            return store == null ? -1 : store.purgeAll();
+        } finally {
+            generation.incrementAndGet();
+            decisions.clear();
+            liveSessions.clear();
+        }
+    }
+
     public void forget(UUID uuid) {
         decisions.remove(uuid);
     }
@@ -210,11 +237,13 @@ public class BedrockTrust {
         private final BedrockLinkStore.TrustResult result;
         private final String xuid;
         private final long created;
+        private final long generation;
 
-        private Decision(BedrockLinkStore.TrustResult result, String xuid, long created) {
+        private Decision(BedrockLinkStore.TrustResult result, String xuid, long created, long generation) {
             this.result = result;
             this.xuid = xuid;
             this.created = created;
+            this.generation = generation;
         }
     }
 }

@@ -3,6 +3,7 @@ package net.leaderos.auth.bukkit.command;
 import dev.triumphteam.cmd.bukkit.annotation.Permission;
 import dev.triumphteam.cmd.core.BaseCommand;
 import dev.triumphteam.cmd.core.annotation.Command;
+import dev.triumphteam.cmd.core.annotation.Optional;
 import dev.triumphteam.cmd.core.annotation.SubCommand;
 import lombok.RequiredArgsConstructor;
 import net.leaderos.auth.bukkit.Bukkit;
@@ -13,13 +14,17 @@ import net.leaderos.auth.shared.helpers.Placeholder;
 import net.leaderos.auth.shared.security.AltGuardPolicy;
 import net.leaderos.auth.shared.security.AltGuardStaff;
 import net.leaderos.auth.shared.security.BedrockLinkStore;
+import net.leaderos.auth.shared.security.ConsolePurge;
 import net.leaderos.auth.shared.helpers.UrlUtil;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
 @Command("leaderosauth")
 @RequiredArgsConstructor
 public class LeaderOSCommand extends BaseCommand {
+
+    private final ConsolePurge consolePurge = new ConsolePurge();
 
     /**
      * reload command of plugin
@@ -113,6 +118,69 @@ public class LeaderOSCommand extends BaseCommand {
             }
             reply(plugin, sender, message);
         });
+    }
+
+    /**
+     * Console only: clears the alt guard history, the Xbox sessions or both for every player. Website accounts,
+     * passwords and bans are not touched. Needs a confirmation within 30 seconds.
+     */
+    @Permission("leaderos.auth.purge")
+    @SubCommand("purge")
+    public void purgeCommand(CommandSender sender, String target, @Optional String confirm) {
+        Bukkit plugin = Bukkit.getInstance();
+        net.leaderos.auth.bukkit.configuration.Language.Messages.AltGuard messages =
+                plugin.getLangFile().getMessages().getAltGuard();
+        // The real console only: not players, command blocks, RCON or senders proxied by /execute.
+        if (!(sender instanceof ConsoleCommandSender)) {
+            ChatUtil.sendMessage(sender, messages.getPurgeConsoleOnly());
+            return;
+        }
+        ConsolePurge.Target scope = ConsolePurge.Target.parse(target);
+        if (scope == null || (confirm != null && !confirm.equalsIgnoreCase("confirm"))) {
+            ChatUtil.sendMessage(sender, messages.getPurgeUsage());
+            return;
+        }
+        ConsolePurge.Step step = consolePurge.request(scope, confirm != null, System.currentTimeMillis());
+        if (step == ConsolePurge.Step.BUSY) {
+            ChatUtil.sendMessage(sender, messages.getPurgeBusy());
+            return;
+        }
+        if (step == ConsolePurge.Step.CONFIRMATION_NEEDED) {
+            ChatUtil.sendMessage(sender, messages.getPurgeConfirm().replace("{target}", scope.id()));
+            return;
+        }
+        try {
+            plugin.getFoliaLib().getScheduler().runAsync((task) -> runPurge(plugin, sender, scope, messages));
+        } catch (RuntimeException exception) {
+            consolePurge.finish();
+            throw exception;
+        }
+    }
+
+    private void runPurge(Bukkit plugin, CommandSender sender, ConsolePurge.Target scope,
+            net.leaderos.auth.bukkit.configuration.Language.Messages.AltGuard messages) {
+        java.util.List<String> replies = new java.util.ArrayList<>();
+        try {
+            if (scope.includesAltGuard()) {
+                long removed = plugin.getDatabase() == null ? -1 : plugin.getDatabase().purgeAltGuardHistory();
+                replies.add(removed < 0 ? messages.getPurgeFailed().replace("{target}", "altguard")
+                        : messages.getPurgeAltGuardDone().replace("{count}", Long.toString(removed)));
+                plugin.getLogger().warning("Console cleared the alt guard history: "
+                        + (removed < 0 ? "failed" : removed + " records removed") + ".");
+            }
+            if (scope.includesXbox()) {
+                int removed = plugin.getBedrockTrust() == null ? -1 : plugin.getBedrockTrust().purgeAll();
+                replies.add(removed < 0 ? messages.getPurgeFailed().replace("{target}", "xbox")
+                        : messages.getPurgeXboxDone().replace("{count}", Integer.toString(removed)));
+                plugin.getLogger().warning("Console cleared the Xbox sessions: "
+                        + (removed < 0 ? "failed" : removed + " sessions removed") + ".");
+            }
+        } finally {
+            consolePurge.finish();
+        }
+        for (String reply : replies) {
+            reply(plugin, sender, reply);
+        }
     }
 
     /** Sends an async result on the thread that owns the sender (entity scheduler for players on Folia). */

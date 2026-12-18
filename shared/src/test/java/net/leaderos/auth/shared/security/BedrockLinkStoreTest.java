@@ -117,6 +117,21 @@ class BedrockLinkStoreTest {
     }
 
     @Test
+    void purgeAllRemovesEverySession() {
+        for (BedrockLinkStore store : new BedrockLinkStore[]{sqlite("purge.db"), mysqlDialect("purge")}) {
+            store.bind("Alex", XUID, 0);
+            store.bind("Steve", OTHER, 0);
+            assertEquals(2, store.purgeAll());
+            assertNull(store.find("Alex"));
+            assertEquals(BedrockLinkStore.TrustResult.NOT_BOUND, store.trust("Steve", OTHER, POLICY, 1));
+            assertFalse(store.touch("Alex", XUID, POLICY, 1));
+            assertEquals(0, store.purgeAll());
+            // The next password login binds again, to any XUID.
+            assertEquals(BedrockLinkStore.BindResult.BOUND, store.bind("Alex", OTHER, 2));
+        }
+    }
+
+    @Test
     void invalidInputIsRejected() {
         BedrockLinkStore store = sqlite("invalid.db");
         assertEquals(BedrockLinkStore.BindResult.ERROR, store.bind("Alex", "not-a-xuid", 0));

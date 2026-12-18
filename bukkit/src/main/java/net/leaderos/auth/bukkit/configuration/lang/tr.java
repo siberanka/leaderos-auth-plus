@@ -113,6 +113,13 @@ public class tr extends Language {
             private String staffForgotten = "&a{player} koruma kayıtlarından silindi. Sonraki girişi yeni hesap sayılır.";
             private String staffUnknown = "&c{player} için koruma kaydı yok.";
             private String staffError = "&cKoruma veritabanına ulaşılamıyor.";
+            private String purgeUsage = "&eKullanım (yalnızca konsol): /leaderosauth purge <altguard|xbox|all> [confirm]";
+            private String purgeConsoleOnly = "&cBu komut yalnızca sunucu konsolundan kullanılabilir.";
+            private String purgeConfirm = "&eBu işlem seçilen kayıtları ({target}) tüm oyuncular için kalıcı olarak siler. Web sitesindeki hesaplara dokunulmaz. Devam etmek için 30 saniye içinde &f/leaderosauth purge {target} confirm&e yazın.";
+            private String purgeAltGuardDone = "&aYan hesap koruması geçmişi temizlendi ({count} kayıt). Her hesap bir sonraki girişinde sıfırdan değerlendirilir.";
+            private String purgeXboxDone = "&aXbox oturumları temizlendi ({count} oturum). Bedrock oyuncuları bir kez daha şifreleriyle giriş yapacak.";
+            private String purgeFailed = "&c{target} temizlenemedi; hiçbir şey değiştirilmedi. Veritabanı hatası için konsola bakın.";
+            private String purgeBusy = "&cBaşka bir temizleme hâlâ sürüyor; birazdan tekrar deneyin.";
         }
 
         @Getter

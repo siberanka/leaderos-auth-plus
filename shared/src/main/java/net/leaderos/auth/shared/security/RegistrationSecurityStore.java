@@ -637,6 +637,65 @@ public final class RegistrationSecurityStore {
         }
     }
 
+    /** Alt guard history: accounts, address links, admission and trust records. */
+    private static final String[] HISTORY_TABLES = {"registration_links_v2", "registration_accounts_v2",
+            "alt_guard_admitted_v1", "alt_guard_trusted_v1"};
+    /** Address history of the alt list (/alts, join and register alerts); iptable references playertable. */
+    private static final String[] LEGACY_HISTORY_TABLES = {"iptable", "registrationtable", "playertable"};
+
+    /**
+     * Console maintenance: deletes the whole alt guard history in one locked transaction - every account, address
+     * link, admission and trust record, and the address history of the alt list. Every account's next login is
+     * judged as if it were the first one. Kept on purpose: website accounts (never stored here), bans, Xbox
+     * sessions, registrations still in progress (they expire within minutes) and the upgrade markers, so the old
+     * history is never imported or trusted again.
+     * @return number of deleted rows, or -1 on a database error (nothing is deleted then)
+     */
+    public long purgeAltGuardHistory() {
+        try (Connection connection = dataSource.getConnection()) {
+            try {
+                beginLockedTransaction(connection);
+                long removed = 0;
+                for (String table : HISTORY_TABLES) {
+                    removed += deleteAll(connection, table);
+                }
+                for (String table : LEGACY_HISTORY_TABLES) {
+                    if (tableExists(connection, table)) {
+                        removed += deleteAll(connection, table);
+                    }
+                }
+                connection.commit();
+                return removed;
+            } catch (SQLException | RuntimeException exception) {
+                rollback(connection);
+                throw exception;
+            }
+        } catch (SQLException | RuntimeException exception) {
+            report("Could not clear the alt guard history", exception);
+            return -1;
+        }
+    }
+
+    private int deleteAll(Connection connection, String table) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql("DELETE FROM {prefix}" + table))) {
+            return statement.executeUpdate();
+        }
+    }
+
+    private boolean tableExists(Connection connection, String table) throws SQLException {
+        try (ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(), null,
+                prefix + table, new String[]{"TABLE"})) {
+            if (tables.next()) {
+                return true;
+            }
+        }
+        // Identifier case differs between databases; ask again in upper case (H2, some MySQL setups).
+        try (ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(), null,
+                (prefix + table).toUpperCase(Locale.ROOT), new String[]{"TABLE"})) {
+            return tables.next();
+        }
+    }
+
     /**
      * Staff inspection: evaluates an account from its most recent address (or with no address when it has none).
      * @return the view, or null on a database error

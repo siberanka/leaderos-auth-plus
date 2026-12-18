@@ -2,7 +2,7 @@
 
 LeaderOS Auth Plus, oyuncuların Minecraft sunucusunda LeaderOS paneli hesaplarıyla giriş yapmasını, kayıt olmasını ve iki adımlı doğrulamayı (2FA) tamamlamasını sağlar. Bu belge kurulum, ağ yapıları, tüm yapılandırma anahtarları, güvenlik modeli ve sorun giderme için başvuru kaynağıdır.
 
-> Sürüm: **1.3.2-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
+> Sürüm: **1.3.3-siberanka** · Platformlar: Bukkit / Spigot / Paper / Folia, BungeeCord (Waterfall dahil), Velocity (LimboAPI ile)
 
 ---
 
@@ -347,8 +347,19 @@ Takma adlar yapılandırmadaki `*-commands` listelerinden gelir.
 | `/leaderosauth altguard check <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabın sırasını, ağını, bilinen/güvenilir/paylaşılan durumunu, uygulanacak eylemi ve nedenini gösterir |
 | `/leaderosauth altguard allow <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabı güvenilir yapar: uyarılabilir, asla engellenmez |
 | `/leaderosauth altguard forget <oyuncu>` | Bukkit, Velocity | `leaderos.auth.altguard.admin` | Hesabın koruma kayıtlarını siler; sonraki girişi yeni hesap sayılır, ağın geri kalanı yeniden sıralanır |
+| `/leaderosauth purge altguard [confirm]` | Bukkit, Velocity | Yalnızca konsol | Tüm yan hesap koruması geçmişini siler (hesaplar, adres bağları, kabul ve güven kayıtları, `/alt` geçmişi). Her hesap sonraki girişinde ilk kez giriyormuş gibi değerlendirilir |
+| `/leaderosauth purge xbox [confirm]` | Bukkit, Velocity | Yalnızca konsol | Tüm Xbox (XUID) oturumlarını siler; Bedrock oyuncuları bir kez şifreyle girer ve yeniden bağlanır |
+| `/leaderosauth purge all [confirm]` | Bukkit, Velocity | Yalnızca konsol | İkisini birden siler |
 | `/alt [oyuncu]` | Bukkit | `leaderos.auth.alt` | Bilinen yan hesapları listeler |
 | `/alt delete <oyuncu>` | Bukkit | `leaderos.auth.alt.delete` | Oyuncunun yan hesap kayıtlarını siler |
+
+**Konsol temizleme komutları (`purge`):**
+- Oyuncular, komut blokları, RCON ve `/execute` ile çalıştırılan komutlar reddedilir; izin vermek bunu değiştirmez.
+- İlk komut ne silineceğini söyler. İşlem, aynı komut 30 saniye içinde `confirm` ile tekrarlandığında çalışır; onay bir kez kullanılır ve aynı anda tek temizleme çalışır.
+- Silme tek bir kilitli işlemdir: yarıda kalırsa hiçbir şey silinmez. Eşzamanlı girişler temizlemeyi bekler, karışmaz.
+- **Dokunulmayanlar:** web sitesindeki hesaplar ve şifreler, yasaklar (`unban` ile kaldırılır), sürmekte olan kayıtlar (dakikalar içinde biter) ve yükseltme işaretleri. Bu sayede eski geçmiş yeniden aktarılmaz ve eski hesaplar yeniden "güvenilir" yapılmaz.
+- **Sonuç (`altguard`):** temizlemeden önce güvenilir olan hesaplar da dahil, her hesap sıfırdan başlar. Bir ağda limit, temizlemeden sonra ilk giren hesaplarla dolar. Koruma `ENFORCE` modundaysa birden çok hesabı olan oyuncular, temizlemeden sonra ilk 3 girişten sonraki hesaplarına giremeyebilir. Bunu önlemek için temizlemeden önce bir süre `MONITOR` moduna geçin. Tek tek düzeltmek için `/leaderosauth altguard allow <oyuncu>` kullanın.
+- **Sonuç (`xbox`):** Bellekteki oturumlar da silinir. Temizleme sırasında yapılan bir Xbox kontrolü kimseyi içeri almaz. Bungee proxy aynı MySQL tablosunu okuduğu için ayrıca temizlenmesi gerekmez.
 
 ### Diğer izinler (Bukkit)
 

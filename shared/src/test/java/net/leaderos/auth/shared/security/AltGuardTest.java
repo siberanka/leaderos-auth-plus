@@ -276,6 +276,98 @@ class AltGuardTest {
     }
 
     @Test
+    void purgeClearsTheWholeHistoryAndNothingComesBack() throws Exception {
+        DataSource source = dataSource("purge.db");
+        RegistrationSecurityStore store = initializedStore(source);
+        store.setClock(clock::get);
+        for (String name : new String[]{"A", "B", "C"}) {
+            assertTrue(admit(store, name, policy).isRecorded());
+            clock.addAndGet(1000);
+        }
+        assertTrue(store.allowAccount("Old"));
+        assertEquals(AltGuardPolicy.Action.DENY, admit(store, "D", policy).getAction());
+        RegistrationDecision pending = store.reserve("10.0.0.9", "Pending", 3, 600);
+        assertTrue(pending.isAllowed());
+        try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO test_playertable (uuid, name) VALUES ('u1', 'A')");
+            statement.execute("INSERT INTO test_iptable (ipaddr, playerid, date) VALUES ('10.0.0.1', 1, '2026-01-01')");
+            statement.execute("INSERT INTO test_registrationtable (ipaddr, count) VALUES ('10.0.0.1', 5)");
+        }
+
+        assertTrue(store.purgeAltGuardHistory() > 0);
+
+        for (String table : new String[]{"registration_accounts_v2", "registration_links_v2", "alt_guard_admitted_v1",
+                "alt_guard_trusted_v1", "playertable", "iptable", "registrationtable"}) {
+            assertEquals(0, count(source, "test_" + table), table);
+        }
+        // Registrations in progress and the upgrade markers stay.
+        assertEquals(1, count(source, "test_registration_reservations_v2"));
+        assertTrue(store.commit(pending.getReservationToken(), uuid(), "Pending", "10.0.0.9"));
+        assertFalse(view(store, "Old").isTrusted());
+
+        // A restart imports and trusts nothing again.
+        RegistrationSecurityStore restarted = initializedStore(source);
+        restarted.setClock(clock::get);
+        assertFalse(restarted.evaluateAltNetwork("10.0.0.1", "A", policy).isKnown());
+        // Every account starts over: the first logins after the purge fill the limit.
+        assertEquals(AltGuardPolicy.Action.NONE, admit(restarted, "D", policy).getAction());
+        clock.addAndGet(1000);
+        assertEquals(AltGuardPolicy.Action.WARN, admit(restarted, "C", policy).getAction());
+        clock.addAndGet(1000);
+        assertEquals(AltGuardPolicy.Action.TITLE, admit(restarted, "B", policy).getAction());
+        clock.addAndGet(1000);
+        assertEquals(AltGuardPolicy.Action.DENY, admit(restarted, "A", policy).getAction());
+
+        // Purging again is safe; an empty history purges to zero rows.
+        assertTrue(restarted.purgeAltGuardHistory() > 0);
+        assertEquals(0L, restarted.purgeAltGuardHistory());
+    }
+
+    @Test
+    void purgeRunsAgainstConcurrentLoginsWithoutLosingTheLock() throws Exception {
+        RegistrationSecurityStore store = store("purge-race.db");
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            java.util.List<Future<?>> tasks = new java.util.ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                int number = i;
+                tasks.add(pool.submit(() -> {
+                    start.await();
+                    for (int j = 0; j < 10; j++) {
+                        assertNotNull(store.admitAuthenticated(uuid(), "p" + number + "_" + j,
+                                "10.1." + number + ".1", policy));
+                    }
+                    return null;
+                }));
+            }
+            tasks.add(pool.submit(() -> {
+                start.await();
+                for (int j = 0; j < 5; j++) {
+                    assertTrue(store.purgeAltGuardHistory() >= 0);
+                }
+                return null;
+            }));
+            start.countDown();
+            for (Future<?> task : tasks) {
+                task.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue(store.purgeAltGuardHistory() >= 0);
+        assertFalse(view(store, "p0_0").isKnown());
+    }
+
+    private static long count(DataSource source, String table) throws Exception {
+        try (Connection connection = source.getConnection(); Statement statement = connection.createStatement();
+                java.sql.ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
+            result.next();
+            return result.getLong(1);
+        }
+    }
+
+    @Test
     void upgradeTreatsExistingAccountsAsKnown() throws Exception {
         DataSource source = dataSource("upgrade.db");
         RegistrationSecurityStore first = initializedStore(source);
