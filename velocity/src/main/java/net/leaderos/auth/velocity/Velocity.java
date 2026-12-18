@@ -60,7 +60,7 @@ import java.util.Locale;
  */
 @Getter
 @Setter
-@Plugin(id = "leaderosauth", name = "LeaderOS-Auth", version = "1.3.3-siberanka", url = "https://leaderos.net", description = "LeaderOS Auth for Velocity", authors = {
+@Plugin(id = "leaderosauth", name = "LeaderOS-Auth", version = "1.3.4-siberanka", url = "https://leaderos.net", description = "LeaderOS Auth for Velocity", authors = {
         "leaderos", "efekurbann", "siberanka" }, dependencies = { @Dependency(id = "limboapi"),
         @Dependency(id = "floodgate", optional = true) })
 public class Velocity {
